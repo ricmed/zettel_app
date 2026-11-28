@@ -1471,6 +1471,57 @@ OPERATIONS: dict[str, Handler] = {
 _BACKUP_CRYPTO_FAILURE = "senha incorreta ou arquivo danificado"
 
 
+class _RestoreProgress:
+    """Record restore phases without holding the database the archive replaces.
+
+    The worker closes its connection before ``restore_backup`` runs, otherwise
+    Windows will not let the snapshot replace ``state.db`` and its ``-wal``.
+    Phases before ``gravação`` are written through a connection that is closed
+    before this method returns. ``gravação`` and ``rebuild`` are kept and
+    written once :meth:`flush` runs on the restored file.
+    """
+
+    def __init__(self, ctx: JobContext) -> None:
+        self.ctx = ctx
+        self._live = True
+        self._pending: list[ProgressEvent] = []
+
+    def update(
+        self,
+        phase: str,
+        message: str,
+        *,
+        current_item: str | None = None,
+        current_index: int | None = None,
+        total_items: int | None = None,
+    ) -> None:
+        event = ProgressEvent(
+            phase,
+            message,
+            current_item=current_item,
+            current_index=current_index,
+            total_items=total_items,
+        )
+        if phase == "gravação":
+            self._live = False
+        if not self._live:
+            self._pending.append(event)
+            return
+        database = StateDB(self.ctx.cfg.state_db_path)
+        try:
+            JobProgress(database, self.ctx.job_id).emit(event)
+            # The closing conferência notice runs immediately before the snapshot
+            # replaces state.db. A leftover -wal stays locked on Windows.
+            database.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            database.close()
+
+    def flush(self) -> None:
+        for event in self._pending:
+            self.ctx.progress.emit(event)
+        self._pending.clear()
+
+
 def _op_backup(ctx: JobContext) -> dict[str, Any]:
     """Write a ``.zettelbak`` and keep it for one authenticated download."""
     import os
@@ -1497,6 +1548,7 @@ def _op_backup(ctx: JobContext) -> dict[str, Any]:
             env_path=ctx.env_path,
             include_chroma=bool(ctx.payload.get("include_chroma", True)),
             include_inbox=bool(ctx.payload.get("include_inbox", False)),
+            observer=ctx.progress,
         )
     except BackupCryptoError as exc:
         dest.unlink(missing_ok=True)
@@ -1530,6 +1582,7 @@ def _op_restore(ctx: JobContext) -> dict[str, Any]:
         passphrase = read_passphrase_file(ctx.secret_path)
     except BackupCryptoError as exc:
         raise UserFacingError(_BACKUP_CRYPTO_FAILURE) from exc
+    bridge = _RestoreProgress(ctx)
     closed = False
     replaced = False
     try:
@@ -1543,6 +1596,7 @@ def _op_restore(ctx: JobContext) -> dict[str, Any]:
             env_path=ctx.env_path,
             force_env=bool(ctx.payload.get("force_env")),
             rotate_session=bool(ctx.payload.get("rotate_session")),
+            observer=bridge,
         )
         replaced = True
     except BackupCryptoError as exc:
@@ -1553,6 +1607,7 @@ def _op_restore(ctx: JobContext) -> dict[str, Any]:
         if closed:
             ctx.db.reopen()
             ctx.db.remember_web_job(ctx.job_id, "restore", ctx.payload)
+            bridge.flush()
     if replaced and ctx.forget_session is not None:
         ctx.forget_session()
     return {

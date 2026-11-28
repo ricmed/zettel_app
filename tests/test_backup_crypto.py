@@ -11,7 +11,9 @@ from zettel.backup.crypto import (
     MAGIC,
     BackupCryptoError,
     decrypt,
+    decrypt_file,
     encrypt,
+    encrypt_file,
     read_passphrase_file,
 )
 
@@ -150,6 +152,63 @@ def test_read_passphrase_file_refuses_real_loose_mode(tmp_path: Path):
         read_passphrase_file(path)
     path.chmod(0o600)
     assert read_passphrase_file(path) == "frase-ficticia"
+
+
+def test_stream_matches_oneshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("zettel.backup.crypto._STREAM_CHUNK", 7)
+    salt = b"s" * _SALT_LEN
+    nonce = b"n" * _NONCE_LEN
+    data = bytes(range(256)) * 3
+    source = tmp_path / "plain.bin"
+    source.write_bytes(data)
+    streamed = tmp_path / "stream.zettelbak"
+
+    def _tokens(n: int) -> bytes:
+        return salt if n == _SALT_LEN else nonce
+
+    monkeypatch.setattr("zettel.backup.crypto.secrets.token_bytes", _tokens)
+    encrypt_file(source, streamed, _PHRASE)
+    blob = streamed.read_bytes()
+    assert blob == encrypt(data, _PHRASE)
+    assert decrypt(blob, _PHRASE) == data
+    out = tmp_path / "out.bin"
+    decrypt_file(streamed, out, _PHRASE)
+    assert out.read_bytes() == data
+
+    oneshot = tmp_path / "one.zettelbak"
+    oneshot.write_bytes(encrypt(data, _PHRASE))
+    back = tmp_path / "back.bin"
+    decrypt_file(oneshot, back, _PHRASE)
+    assert back.read_bytes() == data
+
+    empty_src = tmp_path / "empty.bin"
+    empty_src.write_bytes(b"")
+    empty_blob = tmp_path / "empty.zettelbak"
+    encrypt_file(empty_src, empty_blob, _PHRASE)
+    assert decrypt(empty_blob.read_bytes(), _PHRASE) == b""
+
+
+def test_stream_tamper_deletes_the_output(tmp_path: Path):
+    source = tmp_path / "plain.bin"
+    source.write_bytes(b"bytes que nao podem vazar")
+    blob_path = tmp_path / "blob.zettelbak"
+    encrypt_file(source, blob_path, _PHRASE)
+    raw = bytearray(blob_path.read_bytes())
+    raw[len(MAGIC) + _SALT_LEN + _NONCE_LEN] ^= 0x01
+    blob_path.write_bytes(bytes(raw))
+    out = tmp_path / "plain.zip"
+    with pytest.raises(BackupCryptoError, match="Não foi possível abrir o backup") as caught:
+        decrypt_file(blob_path, out, _PHRASE)
+    assert not out.exists()
+    assert _PHRASE not in str(caught.value)
+    assert b"bytes que nao podem vazar" not in str(caught.value).encode()
+
+    encrypt_file(source, blob_path, _PHRASE)
+    with pytest.raises(BackupCryptoError, match="Não foi possível abrir o backup") as wrong:
+        decrypt_file(blob_path, out, _OTHER)
+    assert not out.exists()
+    assert _OTHER not in str(wrong.value)
+    assert _PHRASE not in str(wrong.value)
 
 
 def _own_only(path: Path) -> None:

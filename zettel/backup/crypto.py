@@ -12,6 +12,11 @@ The key is ``scrypt(passphrase, salt, n=2**14, r=8, p=1, length=32)`` from
 tampered blob fail the same way: ``BackupCryptoError``, and no plaintext is
 returned.
 
+:func:`encrypt_file` and :func:`decrypt_file` seal and open that same blob in
+1 MB blocks. With the same key and the same nonce the bytes match
+``AESGCM.encrypt``. A bad tag deletes the destination file. The passphrase is
+never written to a log.
+
 The passphrase is an argument of :func:`encrypt` / :func:`decrypt`, or the
 contents of a file read by :func:`read_passphrase_file`. This module does not
 read ``sys.argv`` and has no command-line flag.
@@ -25,6 +30,7 @@ import stat
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
@@ -39,12 +45,15 @@ _SCRYPT_R = 8
 _SCRYPT_P = 1
 _HEADER_LEN = len(MAGIC) + _SALT_LEN + _NONCE_LEN
 _MIN_BLOB_LEN = _HEADER_LEN + _TAG_LEN
+_STREAM_CHUNK = 1024 * 1024
 
 __all__ = [
     "MAGIC",
     "BackupCryptoError",
     "decrypt",
+    "decrypt_file",
     "encrypt",
+    "encrypt_file",
     "read_passphrase_file",
 ]
 
@@ -76,6 +85,81 @@ def decrypt(blob: bytes, passphrase: str) -> bytes:
         return AESGCM(_derive_key(passphrase, salt)).decrypt(nonce, ciphertext, None)
     except (InvalidTag, ValueError) as exc:
         raise BackupCryptoError("Não foi possível abrir o backup.") from exc
+
+
+def encrypt_file(source: Path, dest: Path, passphrase: str) -> None:
+    """Write a ``.zettelbak`` blob for the bytes of ``source``.
+
+    The layout matches :func:`encrypt` for the same salt and nonce, including
+    the tag appended after the ciphertext.
+    """
+    _require_passphrase(passphrase)
+    salt = secrets.token_bytes(_SALT_LEN)
+    nonce = secrets.token_bytes(_NONCE_LEN)
+    encryptor = Cipher(algorithms.AES(_derive_key(passphrase, salt)), modes.GCM(nonce)).encryptor()
+    with source.open("rb") as src, dest.open("wb") as out:
+        out.write(MAGIC)
+        out.write(salt)
+        out.write(nonce)
+        while True:
+            chunk = src.read(_STREAM_CHUNK)
+            if not chunk:
+                break
+            out.write(encryptor.update(chunk))
+        out.write(encryptor.finalize())
+        out.write(encryptor.tag)
+
+
+def decrypt_file(source: Path, dest: Path, passphrase: str) -> None:
+    """Inverse of :func:`encrypt_file`.
+
+    A wrong passphrase or a bad tag deletes ``dest`` and raises
+    ``BackupCryptoError`` with the same message as :func:`decrypt`.
+    """
+    _require_passphrase(passphrase)
+    try:
+        _decrypt_to(source, dest, passphrase)
+    except BackupCryptoError:
+        dest.unlink(missing_ok=True)
+        raise
+
+
+def _decrypt_to(source: Path, dest: Path, passphrase: str) -> None:
+    try:
+        size = source.stat().st_size
+    except OSError as exc:
+        raise BackupCryptoError("Blob de backup truncado.") from exc
+    if size < _MIN_BLOB_LEN:
+        raise BackupCryptoError("Blob de backup truncado.")
+    with source.open("rb") as src:
+        header = src.read(_HEADER_LEN)
+        if len(header) < _HEADER_LEN:
+            raise BackupCryptoError("Blob de backup truncado.")
+        if not header.startswith(MAGIC):
+            raise BackupCryptoError("Cabeçalho de backup inválido.")
+        salt = header[len(MAGIC) : len(MAGIC) + _SALT_LEN]
+        nonce = header[len(MAGIC) + _SALT_LEN : _HEADER_LEN]
+        src.seek(size - _TAG_LEN)
+        tag = src.read(_TAG_LEN)
+        if len(tag) != _TAG_LEN:
+            raise BackupCryptoError("Blob de backup truncado.")
+        src.seek(_HEADER_LEN)
+        decryptor = Cipher(
+            algorithms.AES(_derive_key(passphrase, salt)),
+            modes.GCM(nonce, tag),
+        ).decryptor()
+        remaining = size - _HEADER_LEN - _TAG_LEN
+        try:
+            with dest.open("wb") as out:
+                while remaining > 0:
+                    chunk = src.read(min(_STREAM_CHUNK, remaining))
+                    if not chunk:
+                        raise BackupCryptoError("Blob de backup truncado.")
+                    remaining -= len(chunk)
+                    out.write(decryptor.update(chunk))
+                out.write(decryptor.finalize())
+        except (InvalidTag, ValueError) as exc:
+            raise BackupCryptoError("Não foi possível abrir o backup.") from exc
 
 
 def read_passphrase_file(path: Path) -> str:

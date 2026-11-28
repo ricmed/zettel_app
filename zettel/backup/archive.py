@@ -1,7 +1,7 @@
 """Pack and restore an encrypted ``.zettelbak`` archive.
 
-The file on disk is the blob from :func:`zettel.backup.crypto.encrypt`. Inside,
-after decryption, is a zip of relative POSIX members:
+The file on disk is the blob from :func:`zettel.backup.crypto.encrypt_file`.
+Inside, after decryption, is a zip of relative POSIX members:
 
 - ``manifest.json`` — format version, UTC timestamp, flags, sha256 per member
 - ``state.db`` — SQLite snapshot taken with ``Connection.backup`` (not a copy of the live file)
@@ -14,6 +14,11 @@ after decryption, is a zip of relative POSIX members:
 
 ``.obsidian`` drops directories named ``cache`` and plugin ``main.js`` /
 ``styles.css``. ``data/cache``, ``zettel.lock`` and ``.venv`` are never packed.
+
+Packing hashes each file in blocks and writes the zip to a temporary file
+outside the vault. Markdown, JSON, YAML, text, ``.env``, ``manifest.json`` and
+``state.db`` are deflated; every other member is stored. Restore decrypts into
+a temporary zip, checks each SHA-256, and only then writes a destination.
 
 Restore writes only into the vault, ``state_db_path``, ``chroma_path``,
 ``inbox_path`` (``inbox/`` members) and the project ``.env``. A member that is
@@ -36,8 +41,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
-from zettel.backup.crypto import decrypt, encrypt
+from zettel.backup.crypto import decrypt_file, encrypt_file
 from zettel.config import AppConfig
+from zettel.progress import ProgressObserver, report
 from zettel.state import StateDB
 
 FORMAT_VERSION = 1
@@ -64,6 +70,8 @@ VAULT_FOLDERS = (
 VAULT_TOP_LEVEL = frozenset((*VAULT_FOLDERS, ".obsidian"))
 _PLUGIN_BINARIES = frozenset({"main.js", "styles.css"})
 _READ_CHUNK = 1024 * 1024
+_PROGRESS_EVERY = 100
+_DEFLATE_SUFFIXES = frozenset({".md", ".json", ".yaml", ".yml", ".txt"})
 
 __all__ = [
     "CHROMA_PREFIX",
@@ -121,8 +129,13 @@ def create_backup(
     env_path: Path,
     include_chroma: bool = True,
     include_inbox: bool = False,
+    observer: ProgressObserver | None = None,
 ) -> BackupResult:
-    """Flush retention, snapshot SQLite, and write an encrypted archive to ``dest``."""
+    """Flush retention, snapshot SQLite, and write an encrypted archive to ``dest``.
+
+    ``observer`` hears the phases retenção, snapshot, empacotamento and cifra,
+    at most one file notice every 100 files, and a closing notice at the total.
+    """
     from zettel.retention import flush
 
     target = Path(dest)
@@ -131,9 +144,12 @@ def create_backup(
     if target.resolve() == Path(cfg.state_db_path).resolve():
         raise BackupArchiveError("O destino nao pode ser o banco ao vivo.")
 
+    _phase(observer, "retenção")
     flush(cfg, db)
     with tempfile.TemporaryDirectory(prefix="zettelbak-") as tmp:
-        snapshot = Path(tmp) / STATE_MEMBER
+        tmp_dir = Path(tmp)
+        snapshot = tmp_dir / STATE_MEMBER
+        _phase(observer, "snapshot")
         _snapshot_database(db.conn, snapshot)
         files = _gather(
             cfg,
@@ -143,12 +159,20 @@ def create_backup(
             include_chroma=include_chroma,
             include_inbox=include_inbox,
         )
-        payloads = [(name, path.read_bytes()) for name, path in files]
-    members = _with_manifest(payloads, include_chroma=include_chroma, include_inbox=include_inbox)
-    _publish_restricted(target, encrypt(_zip_bytes(members), passphrase))
+        _phase(observer, "empacotamento")
+        zip_path = tmp_dir / "archive.zip"
+        names = _write_zip(
+            zip_path,
+            files,
+            include_chroma=include_chroma,
+            include_inbox=include_inbox,
+            observer=observer,
+        )
+        _phase(observer, "cifra")
+        _publish_encrypted(target, zip_path, passphrase)
     return BackupResult(
         path=target,
-        members=tuple(name for name, _data in members),
+        members=tuple(names),
         include_chroma=include_chroma,
         include_inbox=include_inbox,
     )
@@ -162,39 +186,76 @@ def restore_backup(
     env_path: Path,
     force_env: bool = False,
     rotate_session: bool = False,
+    observer: ProgressObserver | None = None,
 ) -> RestoreResult:
     """Decrypt ``source`` and write it into this project's vault, database, Chroma and ``.env``.
 
     Refuses a path-traversal member, an oversized archive, or any destination
     outside the vault, the state database, Chroma, the inbox and the project
-    ``.env`` — and writes nothing when it refuses. Then recreates vault files
-    that are in the database but missing on disk.
+    ``.env`` — and writes nothing when it refuses. SHA-256 is checked from the
+    temporary zip before the first destination is written. Then recreates vault
+    files that are in the database but missing on disk.
+
+    ``observer`` hears decifragem, conferência, gravação and rebuild, at most
+    one file notice every 100 files, and a closing notice at the total.
     """
     from zettel.rebuild import run_rebuild_vault
 
     archive = Path(source)
     if not archive.is_file():
         raise BackupArchiveError("Arquivo de backup nao encontrado.")
-    manifest, payloads = _read_archive(decrypt(archive.read_bytes(), passphrase))
-    plan = _plan_restore(cfg, Path(env_path), payloads)
-    env_written, env_kept = _write_plan(
-        plan, payloads, env_path=Path(env_path), force_env=force_env
-    )
+    env_target = Path(env_path)
+    with tempfile.TemporaryDirectory(prefix="zettelbak-") as tmp:
+        plain_zip = Path(tmp) / "plain.zip"
+        _phase(observer, "decifragem")
+        decrypt_file(archive, plain_zip, passphrase)
+        _phase(observer, "conferência")
+        manifest, plan, names = _inspect_archive(cfg, env_target, plain_zip, observer)
+        _phase(observer, "gravação")
+        env_written, env_kept = _install_archive(
+            plain_zip,
+            plan,
+            env_path=env_target,
+            force_env=force_env,
+            observer=observer,
+        )
 
     database = StateDB(cfg.state_db_path)
     try:
         if rotate_session:
             database.rotate_web_session_key()
+        _phase(observer, "rebuild")
         run_rebuild_vault(cfg, database, force=False)
     finally:
         database.close()
     return RestoreResult(
-        members=tuple(payloads),
+        members=tuple(names),
         include_chroma=bool(manifest["include_chroma"]),
         include_inbox=bool(manifest["include_inbox"]),
         env_written=env_written,
         env_kept=env_kept,
         session_rotated=rotate_session,
+    )
+
+
+def _phase(observer: ProgressObserver | None, phase: str) -> None:
+    report(observer, phase, phase)
+
+
+def _tick(observer: ProgressObserver | None, phase: str, index: int, total: int) -> None:
+    """One notice per 100 files, plus the last file, so the counter reaches the total.
+
+    A vault of 4890 files otherwise stops at 4800 and the finished job keeps that
+    fraction. The closing notice is the one the progress bar renders as full.
+    """
+    if index != total and index % _PROGRESS_EVERY != 0:
+        return
+    report(
+        observer,
+        phase,
+        f"{phase}: {index} de {total}",
+        current_index=index,
+        total_items=total,
     )
 
 
@@ -297,6 +358,69 @@ def _within(path: Path, root: Path) -> bool:
     return True
 
 
+def _compress_type(name: str) -> int:
+    """Deflate text-like members. Store Chroma, images and every other file."""
+    pure = PurePosixPath(name)
+    if pure.name in {MANIFEST_NAME, STATE_MEMBER, ENV_MEMBER}:
+        return zipfile.ZIP_DEFLATED
+    if pure.suffix.lower() in _DEFLATE_SUFFIXES:
+        return zipfile.ZIP_DEFLATED
+    return zipfile.ZIP_STORED
+
+
+def _zip_info(name: str, compress_type: int) -> zipfile.ZipInfo:
+    info = zipfile.ZipInfo(filename=name, date_time=(2026, 1, 1, 0, 0, 0))
+    info.flag_bits |= 0x800
+    info.compress_type = compress_type
+    return info
+
+
+def _write_zip(
+    dest: Path,
+    files: list[tuple[str, Path]],
+    *,
+    include_chroma: bool,
+    include_inbox: bool,
+    observer: ProgressObserver | None,
+) -> list[str]:
+    """Hash and store ``files`` in name order, then append ``manifest.json``."""
+    listed: list[dict[str, str]] = []
+    total = len(files)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+        for index, (name, path) in enumerate(files, start=1):
+            listed.append({"path": name, "sha256": _write_member(zf, name, path)})
+            _tick(observer, "empacotamento", index, total)
+        manifest = {
+            "created_at": datetime.now(UTC).isoformat(),
+            "format_version": FORMAT_VERSION,
+            "include_chroma": include_chroma,
+            "include_inbox": include_inbox,
+            "members": listed,
+        }
+        encoded = json.dumps(manifest, ensure_ascii=True, indent=2, sort_keys=True).encode("utf-8")
+        _write_bytes_member(zf, MANIFEST_NAME, encoded, zipfile.ZIP_DEFLATED)
+    return [name for name, _path in files] + [MANIFEST_NAME]
+
+
+def _write_member(zf: zipfile.ZipFile, name: str, path: Path) -> str:
+    info = _zip_info(name, _compress_type(name))
+    digest = hashlib.sha256()
+    with zf.open(info, "w") as handle, path.open("rb") as src:
+        while True:
+            block = src.read(_READ_CHUNK)
+            if not block:
+                break
+            digest.update(block)
+            handle.write(block)
+    return digest.hexdigest()
+
+
+def _write_bytes_member(zf: zipfile.ZipFile, name: str, data: bytes, compress_type: int) -> None:
+    info = _zip_info(name, compress_type)
+    with zf.open(info, "w") as handle:
+        handle.write(data)
+
+
 def _with_manifest(
     files: list[tuple[str, bytes]],
     *,
@@ -317,6 +441,11 @@ def _with_manifest(
 
 
 def _zip_bytes(members: list[tuple[str, bytes]]) -> bytes:
+    """In-memory zip used to build a hostile or fully deflated fixture.
+
+    Every member is deflated, which is what archives written before selective
+    compression contain. Restore reads both methods.
+    """
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
         for name, data in members:
@@ -327,31 +456,76 @@ def _zip_bytes(members: list[tuple[str, bytes]]) -> bytes:
     return buffer.getvalue()
 
 
-def _read_archive(plain: bytes) -> tuple[dict[str, object], dict[str, bytes]]:
+def _inspect_archive(
+    cfg: AppConfig,
+    env_path: Path,
+    zip_path: Path,
+    observer: ProgressObserver | None,
+) -> tuple[dict[str, object], dict[str, Path | None], list[str]]:
+    """Read the central directory and the manifest, then check every digest.
+
+    Names, destinations, the member cap and the size cap are refused here.
+    Nothing outside ``zip_path`` is written.
+    """
     try:
-        zf = zipfile.ZipFile(io.BytesIO(plain))
+        with zipfile.ZipFile(zip_path) as zf:
+            infos = [info for info in zf.infolist() if not info.is_dir()]
+            if len(infos) > MAX_MEMBER_COUNT:
+                raise BackupArchiveError("O backup tem membros demais.")
+            if sum(info.file_size for info in infos) > MAX_UNCOMPRESSED_BYTES:
+                raise BackupArchiveError("O backup descompactado passa do teto de tamanho.")
+            names = [info.filename for info in infos]
+            if len(set(names)) != len(names):
+                raise BackupArchiveError("O backup repete um membro.")
+            for name in names:
+                _validate_member_name(name)
+            if MANIFEST_NAME not in names:
+                raise BackupArchiveError("O backup nao tem manifest.json.")
+            if STATE_MEMBER not in names:
+                raise BackupArchiveError("O backup nao tem state.db.")
+            manifest_info = zf.getinfo(MANIFEST_NAME)
+            with zf.open(manifest_info, "r") as handle:
+                raw = _read_capped(handle, MAX_UNCOMPRESSED_BYTES)
+            manifest, digests = _parse_manifest(raw, set(names))
+            plan = _plan_restore(cfg, env_path, names)
+            _verify_digests(zf, infos, digests, observer)
     except zipfile.BadZipFile as exc:
         raise BackupArchiveError("O backup nao contem um pacote valido.") from exc
-    with zf:
-        infos = [info for info in zf.infolist() if not info.is_dir()]
-        if len(infos) > MAX_MEMBER_COUNT:
-            raise BackupArchiveError("O backup tem membros demais.")
-        declared = sum(info.file_size for info in infos)
-        if declared > MAX_UNCOMPRESSED_BYTES:
+    return manifest, plan, names
+
+
+def _verify_digests(
+    zf: zipfile.ZipFile,
+    infos: list[zipfile.ZipInfo],
+    digests: dict[str, str],
+    observer: ProgressObserver | None,
+) -> None:
+    consumed = 0
+    checked = [info for info in infos if info.filename != MANIFEST_NAME]
+    total = len(checked)
+    for index, info in enumerate(checked, start=1):
+        digest, size = _hash_member(zf, info, MAX_UNCOMPRESSED_BYTES - consumed)
+        consumed += size
+        if digests[info.filename] != digest:
+            raise BackupArchiveError("Integridade do backup falhou.")
+        _tick(observer, "conferência", index, total)
+
+
+def _hash_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, budget: int) -> tuple[str, int]:
+    if budget < 0:
+        raise BackupArchiveError("O backup descompactado passa do teto de tamanho.")
+    digest = hashlib.sha256()
+    size = 0
+    with zf.open(info, "r") as handle:
+        while size < budget:
+            block = handle.read(min(_READ_CHUNK, budget - size))
+            if not block:
+                break
+            digest.update(block)
+            size += len(block)
+        if handle.read(1):
             raise BackupArchiveError("O backup descompactado passa do teto de tamanho.")
-        names = [info.filename for info in infos]
-        if len(set(names)) != len(names):
-            raise BackupArchiveError("O backup repete um membro.")
-        for name in names:
-            _validate_member_name(name)
-        payloads: dict[str, bytes] = {}
-        total = 0
-        for info in infos:
-            with zf.open(info, "r") as handle:
-                data = _read_capped(handle, MAX_UNCOMPRESSED_BYTES - total)
-            total += len(data)
-            payloads[info.filename] = data
-    return _parse_manifest(payloads), payloads
+    return digest.hexdigest(), size
 
 
 def _read_capped(handle: io.BufferedIOBase, remaining: int) -> bytes:
@@ -387,13 +561,9 @@ def _validate_member_name(name: str) -> None:
             raise BackupArchiveError("Caminho de membro recusado.")
 
 
-def _parse_manifest(payloads: dict[str, bytes]) -> dict[str, object]:
-    if MANIFEST_NAME not in payloads:
-        raise BackupArchiveError("O backup nao tem manifest.json.")
-    if STATE_MEMBER not in payloads:
-        raise BackupArchiveError("O backup nao tem state.db.")
+def _parse_manifest(raw: bytes, names: set[str]) -> tuple[dict[str, object], dict[str, str]]:
     try:
-        parsed = json.loads(payloads[MANIFEST_NAME].decode("utf-8"))
+        parsed = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BackupArchiveError("manifest.json invalido.") from exc
     if not isinstance(parsed, dict):
@@ -425,20 +595,15 @@ def _parse_manifest(payloads: dict[str, bytes]) -> dict[str, object]:
         ):
             raise BackupArchiveError("manifest.json invalido.")
         listed[member_path] = digest
-    if set(listed) != set(payloads) - {MANIFEST_NAME}:
+    if set(listed) != names - {MANIFEST_NAME}:
         raise BackupArchiveError("O manifest nao bate com o pacote.")
-    for member_path, digest in listed.items():
-        if hashlib.sha256(payloads[member_path]).hexdigest() != digest:
-            raise BackupArchiveError("Integridade do backup falhou.")
-    return parsed
+    return parsed, listed
 
 
-def _plan_restore(
-    cfg: AppConfig, env_path: Path, payloads: dict[str, bytes]
-) -> dict[str, Path | None]:
+def _plan_restore(cfg: AppConfig, env_path: Path, names: list[str]) -> dict[str, Path | None]:
     plan: dict[str, Path | None] = {}
     claimed: dict[Path, str] = {}
-    for name in payloads:
+    for name in names:
         dest = _destination(cfg, env_path, name)
         plan[name] = dest
         if dest is None:
@@ -485,49 +650,90 @@ def _contained(root: Path, relative: str) -> Path:
     return candidate
 
 
-def _write_plan(
+def _install_archive(
+    zip_path: Path,
     plan: dict[str, Path | None],
-    payloads: dict[str, bytes],
     *,
     env_path: Path,
     force_env: bool,
+    observer: ProgressObserver | None,
 ) -> tuple[bool, bool]:
     env_written = False
     env_kept = False
     env_target = env_path.resolve()
-    for name, dest in plan.items():
-        if dest is None:
-            continue
-        if name == ENV_MEMBER and dest.resolve() == env_target and dest.exists() and not force_env:
-            env_kept = True
-            continue
-        _install(
-            dest,
-            payloads[name],
-            restricted=name == ENV_MEMBER,
-            sqlite=name == STATE_MEMBER,
-        )
-        if name == ENV_MEMBER:
-            env_written = True
+    actionable = [(name, dest) for name, dest in plan.items() if dest is not None]
+    total = len(actionable)
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            for index, (name, dest) in enumerate(actionable, start=1):
+                if (
+                    name == ENV_MEMBER
+                    and dest.resolve() == env_target
+                    and dest.exists()
+                    and not force_env
+                ):
+                    env_kept = True
+                    _tick(observer, "gravação", index, total)
+                    continue
+                _install_stream(
+                    zf,
+                    zf.getinfo(name),
+                    dest,
+                    restricted=name == ENV_MEMBER,
+                    sqlite=name == STATE_MEMBER,
+                )
+                if name == ENV_MEMBER:
+                    env_written = True
+                _tick(observer, "gravação", index, total)
+    except zipfile.BadZipFile as exc:
+        raise BackupArchiveError("O backup nao contem um pacote valido.") from exc
     return env_written, env_kept
 
 
-def _install(path: Path, data: bytes, *, restricted: bool, sqlite: bool) -> None:
+def _install_stream(
+    zf: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    path: Path,
+    *,
+    restricted: bool,
+    sqlite: bool,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.zettelbak-partial")
-    if restricted:
-        _write_restricted(temporary, data)
-    else:
-        temporary.write_bytes(data)
+    replaced = False
     try:
+        if restricted:
+            _stream_restricted(temporary, zf, info)
+        else:
+            with temporary.open("wb") as handle, zf.open(info, "r") as src:
+                while True:
+                    block = src.read(_READ_CHUNK)
+                    if not block:
+                        break
+                    handle.write(block)
         if sqlite:
             _discard_sqlite_sidecars(path)
         os.replace(temporary, path)
-    except OSError:
-        temporary.unlink(missing_ok=True)
-        raise
+        replaced = True
+    finally:
+        if not replaced:
+            temporary.unlink(missing_ok=True)
     if restricted:
         _chmod_0600(path)
+
+
+def _stream_restricted(path: Path, zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if os.name == "nt":
+        flags |= os.O_BINARY
+    fd = os.open(str(path), flags, 0o600)
+    with os.fdopen(fd, "wb") as handle, zf.open(info, "r") as src:
+        while True:
+            block = src.read(_READ_CHUNK)
+            if not block:
+                break
+            handle.write(block)
+    _chmod_0600(path)
 
 
 def _discard_sqlite_sidecars(path: Path) -> None:
@@ -540,26 +746,19 @@ def _discard_sqlite_sidecars(path: Path) -> None:
         Path(str(path) + suffix).unlink(missing_ok=True)
 
 
-def _publish_restricted(path: Path, data: bytes) -> None:
+def _publish_encrypted(path: Path, source: Path, passphrase: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.partial")
-    _write_restricted(temporary, data)
+    published = False
     try:
+        encrypt_file(source, temporary, passphrase)
+        _chmod_0600(temporary)
         os.replace(temporary, path)
-    except OSError:
+        published = True
+    finally:
         temporary.unlink(missing_ok=True)
-        raise
-    _chmod_0600(path)
-
-
-def _write_restricted(path: Path, data: bytes) -> None:
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    if os.name == "nt":
-        flags |= os.O_BINARY
-    fd = os.open(str(path), flags, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-    _chmod_0600(path)
+    if published:
+        _chmod_0600(path)
 
 
 def _chmod_0600(path: Path) -> None:

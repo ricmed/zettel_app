@@ -232,3 +232,39 @@ def test_rebuild_vault_force_preserves_manual_origin(db, tmp_path):
 
     run_rebuild_vault(cfg, db, force=True)
     assert ztl.read_text(encoding="utf-8") == "EDICAO MANUAL"
+
+
+def test_rebuild_does_not_read_an_existing_literature_note(db, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from zettel.vault import literature_chunk_filename_for_row, literature_source_dirname
+
+    _seed(db)
+    db.update_chunk_status("@S::ch000::a", "approved")
+    cfg = AppConfig(vault_path=tmp_path / "vault")
+    chunk = db.get_chunk("@S::ch000::a")
+    dest = (
+        cfg.vault_path
+        / "20_Literature"
+        / literature_source_dirname("S2024")
+        / literature_chunk_filename_for_row("S2024", chunk)
+    )
+    dest.parent.mkdir(parents=True)
+    dest.write_text("LIT JA NO DISCO", encoding="utf-8")
+    db.update_chunk_review(
+        "@S::ch000::a",
+        literature_note_path=dest.relative_to(cfg.vault_path).as_posix(),
+    )
+    reads: list[Path] = []
+    real_read = Path.read_text
+
+    def _spy(self, *args, **kwargs):
+        reads.append(Path(self))
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _spy)
+    stats = run_rebuild_vault(cfg, db)
+    during = list(reads)
+    assert dest.read_text(encoding="utf-8") == "LIT JA NO DISCO"
+    assert stats["skipped"] >= 1
+    assert dest.resolve() not in {path.resolve() for path in during}
