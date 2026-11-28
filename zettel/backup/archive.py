@@ -134,7 +134,7 @@ def create_backup(
     """Flush retention, snapshot SQLite, and write an encrypted archive to ``dest``.
 
     ``observer`` hears the phases retenção, snapshot, empacotamento and cifra,
-    and at most one file notice every 100 files.
+    at most one file notice every 100 files, and a closing notice at the total.
     """
     from zettel.retention import flush
 
@@ -196,8 +196,8 @@ def restore_backup(
     temporary zip before the first destination is written. Then recreates vault
     files that are in the database but missing on disk.
 
-    ``observer`` hears decifragem, conferência, gravação and rebuild, and at
-    most one file notice every 100 files.
+    ``observer`` hears decifragem, conferência, gravação and rebuild, at most
+    one file notice every 100 files, and a closing notice at the total.
     """
     from zettel.rebuild import run_rebuild_vault
 
@@ -243,8 +243,12 @@ def _phase(observer: ProgressObserver | None, phase: str) -> None:
 
 
 def _tick(observer: ProgressObserver | None, phase: str, index: int, total: int) -> None:
-    """One notice per 100 files, so a large vault does not fill the job log."""
-    if index % _PROGRESS_EVERY != 0:
+    """One notice per 100 files, plus the last file, so the counter reaches the total.
+
+    A vault of 4890 files otherwise stops at 4800 and the finished job keeps that
+    fraction. The closing notice is the one the progress bar renders as full.
+    """
+    if index != total and index % _PROGRESS_EVERY != 0:
         return
     report(
         observer,

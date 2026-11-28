@@ -669,18 +669,27 @@ def test_selective_compression_and_observer(tmp_path: Path):
     assert kinds["manifest.json"] == zipfile.ZIP_DEFLATED
     assert kinds["vault/90_Assets/capa.png"] == zipfile.ZIP_STORED
     assert kinds["chroma/marker.bin"] == zipfile.ZIP_STORED
-    phases = [phase for phase, _message, _index in observer.calls]
+    phases = [phase for phase, _message, index in observer.calls if index is None]
     assert phases == ["retenção", "snapshot", "empacotamento", "cifra"]
-    assert all(index is None for _phase, _message, index in observer.calls)
+    packed = [
+        index
+        for phase, _message, index in observer.calls
+        if phase == "empacotamento" and index is not None
+    ]
+    assert packed == [len(result.members) - 1]
     assert len(observer.calls) < len(result.members)
     assert all(PHRASE not in message for _phase, message, _index in observer.calls)
 
     restored = _Phases()
     dest = tmp_path / "dest"
     restore_backup(_cfg(dest), archive, PHRASE, env_path=dest / ".env", observer=restored)
-    restore_phases = [phase for phase, _message, _index in restored.calls]
+    restore_phases = [phase for phase, _message, index in restored.calls if index is None]
     assert restore_phases == ["decifragem", "conferência", "gravação", "rebuild"]
-    assert all(index is None for _phase, _message, index in restored.calls)
+    for phase in ("conferência", "gravação"):
+        counts = [
+            index for name, _message, index in restored.calls if name == phase and index is not None
+        ]
+        assert counts and counts[-1] == counts[0]
     assert len(restored.calls) < len(result.members)
     assert (dest / "vault" / "90_Assets" / "capa.png").read_bytes().startswith(b"\x89PNG")
 
@@ -698,7 +707,7 @@ def test_file_notices_are_one_per_hundred():
     observer = _Count()
     for index in range(1, 251):
         _tick(observer, "empacotamento", index, 250)
-    assert seen == [100, 200]
+    assert seen == [100, 200, 250]
 
 
 def test_legacy_deflated_archive_still_restores(tmp_path: Path):

@@ -1510,6 +1510,9 @@ class _RestoreProgress:
         database = StateDB(self.ctx.cfg.state_db_path)
         try:
             JobProgress(database, self.ctx.job_id).emit(event)
+            # The closing conferência notice runs immediately before the snapshot
+            # replaces state.db. A leftover -wal stays locked on Windows.
+            database.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             database.close()
 
