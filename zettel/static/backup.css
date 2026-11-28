@@ -1,0 +1,57 @@
+.backup-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.backup-form .backup-field {
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.backup-form input[type="password"],
+.backup-form input[type="text"] {
+  width: 25ch;
+  max-width: 100%;
+}
+
+.backup-form input[type="file"] {
+  width: 22rem;
+  max-width: 100%;
+}
+
+.backup-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  align-items: flex-end;
+}
+
+.backup-checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.backup-form .backup-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  width: auto;
+  font-weight: 500;
+}
+
+.backup-form .backup-check input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  flex: none;
+}
+
+.backup-actions {
+  display: flex;
+  justify-content: flex-end;
+}
