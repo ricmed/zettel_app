@@ -47,7 +47,7 @@ python -m zettel rebuild --what all --dry-run  # simula vault + chroma
 python -m zettel rebuild --what vault --force  # sobrescreve arquivos existentes
 ```
 
-Nunca sobrescreve um arquivo existente sem `--force`, e **nunca** sobrescreve uma nota `origin: manual` (mesmo com `--force`). Um arquivo manual que sumiu, e cuja linha a retenção ainda tem, é recriado. `zettel init` sem `--reset` faz o mesmo para o que falta no disco e, quando grava algum, imprime `{n} arquivo(s) recriado(s) a partir do banco.`
+Nunca sobrescreve um arquivo existente sem `--force`, e **nunca** sobrescreve uma nota `origin: manual` (mesmo com `--force`). Um arquivo que já está no disco não é relido. Um arquivo manual que sumiu, e cuja linha a retenção ainda tem, é recriado. `zettel init` sem `--reset` faz o mesmo para o que falta no disco e, quando grava algum, imprime `{n} arquivo(s) recriado(s) a partir do banco.`
 
 ### `zettel rechunk`
 

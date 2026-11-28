@@ -270,6 +270,8 @@ def run_rebuild_vault(
 
     Writes a file only if it does not already exist; with `force`, overwrites but
     only for records whose origin is 'pipeline' (never clobbers manual notes).
+    When `force` is off, an existing destination is counted as skipped before
+    the file is read and before a missing note is assembled.
     A missing granular LIT is the retained ``literature_body`` when that column
     is non-empty, and the ``summary_json`` synthesis only when it is empty. A
     missing SRC is ``card_body`` when that column is non-empty. A missing Mesa
@@ -410,6 +412,9 @@ def run_rebuild_vault(
                 / literature_source_dirname(citekey)
                 / literature_chunk_filename_for_row(citekey, chunk)
             )
+            if not force and dest.exists():
+                stats["skipped"] += 1
+                continue
             located = path_inside_vault(cfg.vault_path, chunk.get("literature_note_path") or "")
             if located is not None and located.is_file():
                 content = located.read_text(encoding="utf-8")
