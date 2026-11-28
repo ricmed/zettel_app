@@ -88,6 +88,7 @@ def test_backup_page_requires_login_csrf_and_a_passphrase(tmp_path, monkeypatch)
         assert 'type="password"' in page.text
         assert 'autocomplete="off"' in page.text
         assert 'name="include_chroma" value="1" checked' in page.text
+        assert 'class="backup-columns"' in page.text
         assert 'class="backup-actions"' in page.text
         assert 'class="backup-pair"' in page.text
         assert 'maxlength="25"' not in page.text
