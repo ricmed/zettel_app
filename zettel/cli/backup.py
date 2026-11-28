@@ -17,6 +17,23 @@ from zettel.cli.app import app, console
 from zettel.cli.deps import get_db, load_deps
 from zettel.cli.options import ConfigOption
 
+
+class _ConsoleProgress:
+    """Print each backup phase. The passphrase is never part of the message."""
+
+    def update(
+        self,
+        phase: str,
+        message: str,
+        *,
+        current_item: str | None = None,
+        current_index: int | None = None,
+        total_items: int | None = None,
+    ) -> None:
+        del phase, current_item, current_index, total_items
+        console.print(message)
+
+
 _REINDEX_HINT = (
     "O backup nao inclui o Chroma. Rode `zettel reindex --force` para reconstruir o indice, "
     "ou apague o diretorio Chroma antes. Sem --force, vetores que nao estao no SQLite "
@@ -94,6 +111,7 @@ def backup(
                 env_path=env_file_path(config),
                 include_chroma=not no_chroma,
                 include_inbox=with_inbox,
+                observer=_ConsoleProgress(),
             )
         except BackupArchiveError as exc:
             console.print(f"[red]{exc}[/red]")
@@ -144,6 +162,7 @@ def restore(
             env_path=env_file_path(config),
             force_env=force_env,
             rotate_session=rotate_session,
+            observer=_ConsoleProgress(),
         )
     except BackupArchiveError as exc:
         console.print(f"[red]{exc}[/red]")

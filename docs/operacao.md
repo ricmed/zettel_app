@@ -206,7 +206,7 @@ O disco guarda um blob, não um zip aberto. Por dentro, depois da cifra: magic `
 
 `.obsidian` deixa de fora pastas chamadas `cache` e, dentro de `plugins/`, `main.js` e `styles.css`. Nunca entram `data/cache`, `zettel.lock` nem `.venv`. Também não entram `00_Inbox/` (drafts, respostas do `ask`, artigos) nem uma `60_Estante/` antiga.
 
-Antes do snapshot, o backup roda a mesma retenção do `sync-manual`, então o `state.db` do pacote já tem o Markdown atual.
+Antes do snapshot, o backup roda a mesma retenção do `sync-manual`, então o `state.db` do pacote já tem o Markdown atual. Markdown, JSON, YAML, texto, `.env`, `manifest.json` e `state.db` saem compactados; Chroma, imagens (PNG, JPG, GIF, WEBP, AVIF) e o restante saem armazenados, e o SHA-256 de cada membro é conferido antes de colar o destino.
 
 ### O que o SQLite reconstrói, e o que não
 

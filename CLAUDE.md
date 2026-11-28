@@ -43,6 +43,8 @@ uv sync --extra cu126      # or --extra cpu; then uv run --no-sync (plain uv run
 # an existing file at that path is replaced. restore reads PATH and writes into
 # this project's vault, state.db, Chroma and .env; it has no destination argument.
 # Passphrase via the terminal or --passphrase-file; there is no --passphrase.
+# Text members (Markdown, JSON, YAML, .env, manifest, state.db) are deflated and the
+# rest are stored; each SHA-256 is checked before a destination is written.
 .venv/Scripts/python.exe -m zettel backup acervo.zettelbak
 .venv/Scripts/python.exe -m zettel restore acervo.zettelbak
 

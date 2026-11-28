@@ -20,6 +20,7 @@ from zettel.backup.archive import (
     MAX_MEMBER_COUNT,
     MAX_UNCOMPRESSED_BYTES,
     BackupArchiveError,
+    _tick,
     _validate_member_name,
     _with_manifest,
     _zip_bytes,
@@ -205,6 +206,8 @@ def test_roundtrip_restores_note_asset_template_env_and_database(
     assert SECRET.decode() not in backup_out.output
     assert PHRASE not in backup_out.output
     assert "zettel reindex" not in backup_out.output
+    assert "empacotamento" in backup_out.output
+    assert "cifra" in backup_out.output
 
     restore_out = _invoke(
         [
@@ -229,6 +232,8 @@ def test_roundtrip_restores_note_asset_template_env_and_database(
     assert _session_key(dest.state_db_path) == SESSION
     assert SECRET.decode() not in restore_out.output
     assert PHRASE not in restore_out.output
+    assert "conferência" in restore_out.output
+    assert "gravação" in restore_out.output
     env_modes = [mode for path, mode in modes if path == (dest_root / ".env")]
     archive_modes = [mode for path, mode in modes if path == archive]
     assert 0o600 in env_modes
@@ -624,6 +629,173 @@ def test_rebuild_runs_after_restore_without_overwriting(
     restore_backup(_cfg(dest), archive, PHRASE, env_path=dest / ".env")
     assert seen == [False]
     assert (_cfg(dest).vault_path / "30_Permanent" / "nota.md").read_bytes() == NOTE
+
+
+class _Phases:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, int | None]] = []
+
+    def update(
+        self,
+        phase: str,
+        message: str,
+        *,
+        current_item: str | None = None,
+        current_index: int | None = None,
+        total_items: int | None = None,
+    ) -> None:
+        del current_item, total_items
+        self.calls.append((phase, message, current_index))
+
+
+def test_selective_compression_and_observer(tmp_path: Path):
+    src = _layout(tmp_path / "src")
+    png = src.cfg.vault_path / "90_Assets" / "capa.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nfake-png")
+    archive = tmp_path / "mixed.zettelbak"
+    observer = _Phases()
+    db = StateDB(src.cfg.state_db_path)
+    try:
+        result = create_backup(
+            src.cfg, db, archive, PHRASE, env_path=src.env_path, observer=observer
+        )
+    finally:
+        db.close()
+    with zipfile.ZipFile(io.BytesIO(decrypt(archive.read_bytes(), PHRASE))) as zf:
+        kinds = {info.filename: info.compress_type for info in zf.infolist()}
+    assert kinds["vault/30_Permanent/nota.md"] == zipfile.ZIP_DEFLATED
+    assert kinds["state.db"] == zipfile.ZIP_DEFLATED
+    assert kinds[".env"] == zipfile.ZIP_DEFLATED
+    assert kinds["manifest.json"] == zipfile.ZIP_DEFLATED
+    assert kinds["vault/90_Assets/capa.png"] == zipfile.ZIP_STORED
+    assert kinds["chroma/marker.bin"] == zipfile.ZIP_STORED
+    phases = [phase for phase, _message, _index in observer.calls]
+    assert phases == ["retenção", "snapshot", "empacotamento", "cifra"]
+    assert all(index is None for _phase, _message, index in observer.calls)
+    assert len(observer.calls) < len(result.members)
+    assert all(PHRASE not in message for _phase, message, _index in observer.calls)
+
+    restored = _Phases()
+    dest = tmp_path / "dest"
+    restore_backup(_cfg(dest), archive, PHRASE, env_path=dest / ".env", observer=restored)
+    restore_phases = [phase for phase, _message, _index in restored.calls]
+    assert restore_phases == ["decifragem", "conferência", "gravação", "rebuild"]
+    assert all(index is None for _phase, _message, index in restored.calls)
+    assert len(restored.calls) < len(result.members)
+    assert (dest / "vault" / "90_Assets" / "capa.png").read_bytes().startswith(b"\x89PNG")
+
+
+def test_file_notices_are_one_per_hundred():
+    seen: list[int] = []
+
+    class _Count:
+        def update(
+            self, phase, message, *, current_item=None, current_index=None, total_items=None
+        ):
+            del phase, message, current_item, total_items
+            seen.append(current_index)
+
+    observer = _Count()
+    for index in range(1, 251):
+        _tick(observer, "empacotamento", index, 250)
+    assert seen == [100, 200]
+
+
+def test_legacy_deflated_archive_still_restores(tmp_path: Path):
+    src = _layout(tmp_path / "src")
+    archive = tmp_path / "mixed.zettelbak"
+    db = StateDB(src.cfg.state_db_path)
+    try:
+        create_backup(src.cfg, db, archive, PHRASE, env_path=src.env_path)
+    finally:
+        db.close()
+    members = _open_archive(archive.read_bytes())
+    payload = [(name, data) for name, data in members.items() if name != "manifest.json"]
+    legacy = tmp_path / "legacy.zettelbak"
+    legacy.write_bytes(
+        encrypt(
+            _zip_bytes(_with_manifest(payload, include_chroma=True, include_inbox=False)),
+            PHRASE,
+        )
+    )
+    with zipfile.ZipFile(io.BytesIO(decrypt(legacy.read_bytes(), PHRASE))) as zf:
+        assert zf.infolist()
+        assert all(info.compress_type == zipfile.ZIP_DEFLATED for info in zf.infolist())
+    dest = tmp_path / "dest"
+    restore_backup(_cfg(dest), legacy, PHRASE, env_path=dest / ".env")
+    assert (_cfg(dest).vault_path / "30_Permanent" / "nota.md").read_bytes() == NOTE
+    assert (_cfg(dest).chroma_path / "marker.bin").read_bytes() == b"chroma-bytes"
+
+
+def test_bad_hash_writes_nothing(tmp_path: Path):
+    src = _layout(tmp_path / "src")
+    archive = tmp_path / "ok.zettelbak"
+    db = StateDB(src.cfg.state_db_path)
+    try:
+        create_backup(src.cfg, db, archive, PHRASE, env_path=src.env_path)
+    finally:
+        db.close()
+    members = _open_archive(archive.read_bytes())
+    manifest = json.loads(members["manifest.json"])
+    manifest["members"][0]["sha256"] = "0" * 64
+    payload = [(name, data) for name, data in members.items() if name != "manifest.json"]
+    payload.append(
+        (
+            "manifest.json",
+            json.dumps(manifest, ensure_ascii=True, indent=2, sort_keys=True).encode("utf-8"),
+        )
+    )
+    bad = tmp_path / "bad.zettelbak"
+    bad.write_bytes(encrypt(_zip_bytes(payload), PHRASE))
+    dest = tmp_path / "dest"
+    cfg = _cfg(dest)
+    before = {path for path in tmp_path.rglob("*") if path.is_file()}
+    with pytest.raises(BackupArchiveError, match="Integridade"):
+        restore_backup(cfg, bad, PHRASE, env_path=dest / ".env")
+    after = {path for path in tmp_path.rglob("*") if path.is_file()}
+    assert after == before
+    assert not cfg.state_db_path.exists()
+
+
+def test_tampered_byte_leaves_no_temp_or_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    src = _layout(tmp_path / "src")
+    archive = tmp_path / "ok.zettelbak"
+    db = StateDB(src.cfg.state_db_path)
+    try:
+        create_backup(src.cfg, db, archive, PHRASE, env_path=src.env_path)
+    finally:
+        db.close()
+    blob = bytearray(archive.read_bytes())
+    blob[len(MAGIC) + 16 + 12] ^= 0x01
+    archive.write_bytes(bytes(blob))
+    created: list[Path] = []
+    real = tempfile.TemporaryDirectory
+
+    class _Tracking:
+        def __init__(self, *args, **kwargs):
+            self._inner = real(*args, **kwargs)
+            created.append(Path(self._inner.name))
+
+        def __enter__(self):
+            return self._inner.__enter__()
+
+        def __exit__(self, exc_type, exc, tb):
+            return self._inner.__exit__(exc_type, exc, tb)
+
+    monkeypatch.setattr("zettel.backup.archive.tempfile.TemporaryDirectory", _Tracking)
+    dest = tmp_path / "dest"
+    cfg = _cfg(dest)
+    before = {path for path in tmp_path.rglob("*") if path.is_file()}
+    with pytest.raises(BackupCryptoError, match="Não foi possível abrir o backup"):
+        restore_backup(cfg, archive, PHRASE, env_path=dest / ".env")
+    after = {path for path in tmp_path.rglob("*") if path.is_file()}
+    assert after == before
+    assert created
+    assert all(not path.exists() for path in created)
+    assert not cfg.state_db_path.exists()
+    assert PHRASE not in "Não foi possível abrir o backup."
 
 
 def _plain_help(result) -> str:
