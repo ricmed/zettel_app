@@ -74,6 +74,10 @@ select {
   margin-bottom: 0;
 }
 
+#fontes {
+  scroll-margin-top: 16px;
+}
+
 .library-pagination {
   display: flex;
   justify-content: space-between;

@@ -22,7 +22,7 @@ router = APIRouter()
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".md", ".markdown", ".txt"}
-_SOURCES_PAGE = 20
+_SOURCES_PAGE = 10
 
 
 def _file_needs_harvest(db: Any, cfg: Any, file_path: Path) -> bool:
@@ -88,6 +88,8 @@ def _documents_page(
         inbox = _list_pending_inbox(db, cfg)
     finally:
         db.close()
+    # ``created_at`` is the harvest moment. ``updated_at`` also moves on shelf edits.
+    sources.sort(key=lambda row: row.get("created_at") or "", reverse=True)
     current, pages, bounds = _source_page(page, len(sources))
     return render(
         request,

@@ -1695,11 +1695,18 @@ def test_documents_pages_sources_and_shortens_the_pipeline_copy(web_client):
 
     first = client.get("/documents").text
     second = client.get("/documents?page=2").text
-    assert "Página 1 de 2" in first
-    assert "Página 2 de 2" in second
-    assert "<code>S20</code>" in first
-    assert "<code>S00</code>" not in first
-    assert "<code>S00</code>" in second
+    third = client.get("/documents?page=3").text
+    assert "Página 1 de 3" in first
+    assert "Página 2 de 3" in second
+    assert "Página 3 de 3" in third
+    assert first.index("<code>S20</code>") < first.index("20/01/2026 21:00")
+    assert "<code>S11</code>" in first
+    assert "<code>S10</code>" not in first
+    assert "<code>S10</code>" in second
+    assert "<code>S00</code>" not in second
+    assert "<code>S00</code>" in third
+    assert 'id="fontes"' in first
+    assert 'href="/documents?page=2#fontes"' in first
     assert "Harvest, extract, review, connect e garden no inbox inteiro." in first
     assert 'aria-label="Como funciona"' in first
     assert "Drafts de outras fontes ficam como estão." in first
