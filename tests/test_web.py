@@ -475,6 +475,43 @@ def test_preparation_stores_snapshot_without_source(web_client, monkeypatch, ext
         db.close()
 
 
+def test_attention_rows_name_confidence_bands():
+    from zettel.web.dashboard import attention_rows
+
+    rows = attention_rows(
+        {
+            "counts": {},
+            "confidence": [{"band": "media", "c": 7}, {"band": "baixissima", "c": 1}],
+        },
+        3,
+    )
+    labels = [row["label"] for row in rows]
+    assert labels.index("Confiança baixíssima") < labels.index("Confiança média")
+    assert "Confiança alta" not in labels
+    rejected = next(row for row in rows if row["label"] == "Rejeitados pelo extract")
+    assert rejected["value"] == 3
+    assert rejected["href"] == "/review?queue=rejected"
+
+
+def test_overview_attention_and_side_by_side_runs(web_client):
+    client, _ = web_client
+    login(client)
+    page = client.get("/").text
+    assert "Atenção" in page
+    assert "Qualidade do acervo" not in page
+    assert "Confiança dos drafts" not in page
+    assert "Rejeitados pelo extract" in page
+    assert 'href="/notes?origin=manual"' in page
+    assert 'href="/review?queue=links"' in page
+    assert 'href="/review?queue=rejected"' in page
+    assert "Custos por fonte" in page
+    runs = page.index("Runs do pipeline")
+    activity = page.index("Atividade recente")
+    assert page.rindex('class="grid-2 align-start"') < runs < activity
+    assert ".grid-2{" in client.get("/static/app.css").text
+    assert ".grid-2.align-start{align-items:start}" in client.get("/static/app.css").text
+
+
 def test_login_card_follows_dark_theme(web_client):
     """The login card is hardcoded white in app.css; dark text needs an override."""
     client, _ = web_client
