@@ -98,7 +98,7 @@ def test_shelf_filter_chrome_and_no_finish_column(web_client):
     assert '<button class="button primary" type="submit">Filtrar</button>' in page
     assert 'class="shelf-filter-actions"' in page
     assert 'class="heading-actions shelf-heading-actions"' in page
-    assert 'class="button shelf-panel" href="/books/dashboard">Painel</a>' in page
+    assert 'class="button shelf-panel" href="/books/dashboard">Painel de leituras →</a>' in page
     assert 'href="/books?layout=table">Limpar</a>' in page
     assert "<th>Término</th>" not in page
     assert 'value="finished"' in page

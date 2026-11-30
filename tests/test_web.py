@@ -1576,6 +1576,74 @@ def test_review_draft_renders_tex_in_thesis(web_client):
     assert "$Z_t$" not in page.text
 
 
+def test_rejected_tab_counts_extract_only_and_note_forms_share_a_line(web_client):
+    import json
+
+    client, _ = web_client
+    csrf = login(client)
+    db = client.app.state.service.db()
+    try:
+        db.upsert_source("@Book2024", "Book2024", "Livro", ["Autor"], 2024, "h", "/x.md", "md")
+        db.upsert_chapter("@Book2024::ch000", "@Book2024", "Cap", "ch")
+        db.upsert_chunk(
+            "@Book2024::ch000::rej",
+            "@Book2024",
+            "@Book2024::ch000",
+            "texto do extract",
+            "ck",
+            status="rejected",
+            chunk_index=0,
+            summary_json=json.dumps({"candidates": []}),
+        )
+        db.upsert_chunk(
+            "@Book2024::ch000::rev",
+            "@Book2024",
+            "@Book2024::ch000",
+            "texto do revisor",
+            "ckr",
+            status="rejected",
+            chunk_index=1,
+            summary_json=json.dumps({"candidates": [{"thesis": "TESE_DO_REVISOR"}]}),
+        )
+        db.upsert_note("n1", None, "30_Permanent/a.md", title="Origem")
+        db.upsert_note("n2", None, "30_Permanent/b.md", title="Alvo")
+        db.upsert_note_connection("n1", "n2", "exemplifies")
+    finally:
+        db.close()
+
+    drafts = client.get("/review").text
+    assert "Rejeitados pelo extract (1)" in drafts
+    rejected = client.get("/review?queue=rejected").text
+    assert "Rejeitados pelo extract (1)" in rejected
+    assert "TESE_DO_REVISOR" not in rejected
+
+    created = client.post(
+        "/projetos",
+        data={"csrf": csrf, "title": "Mesa teste", "style": "academic"},
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    note = client.get("/notes/n1").text
+    assert "exemplifica" in note
+    assert "· 1 nota" in note
+    assert "1 notas" not in note
+    assert 'class="mesa-add"' in note
+    assert 'name="projeto"' in note
+    css = client.get("/static/app.css").text
+    assert ".mesa-add{display:flex;flex-wrap:nowrap" in css
+    assert "width:auto" in css
+    projects = client.get("/projetos").text
+    assert 'class="desk-create"' in projects
+    assert "flex:1 1 360px" in client.get("/static/project.css").text
+    shelf = client.get("/books").text
+    assert "Painel de leituras →" in shelf
+    dashboard = client.get("/books/dashboard").text
+    assert "← Estante" in dashboard
+    assert "Leituras de" in dashboard
+    form = dashboard[dashboard.index('action="/books/dashboard"') : dashboard.index("</form>")]
+    assert "Estante" not in form
+
+
 def test_documents_pages_sources_and_shortens_the_pipeline_copy(web_client):
     client, _ = web_client
     login(client)

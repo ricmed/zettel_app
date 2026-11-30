@@ -14,7 +14,7 @@
       <input type="search" name="q" maxlength="200" placeholder="ISBN, DOI ou título" aria-label="Adicionar: ISBN, DOI ou título">
       <button class="button primary" type="submit">Adicionar livro</button>
     </form>
-    <a class="button shelf-panel" href="/books/dashboard">Painel</a>
+    <a class="button shelf-panel" href="/books/dashboard">Painel de leituras →</a>
   </div>
 </div>
 {% if duplicated_codes %}<div class="alert error" role="alert">Código repetido: {% for c in duplicated_codes %}{{ '%04d'|format(c) }}{% if not loop.last %}, {% endif %}{% endfor %}. Corrija o número em um dos livros.</div>{% endif %}

@@ -10,11 +10,13 @@
     <h1>Painel de leituras</h1>
     <p class="muted">Leituras terminadas, páginas, notas e o que a sua estante tem.</p>
   </div>
-  <form method="get" action="/books/dashboard" class="heading-actions">
-    <label>Ano <select name="year">{% for y in stats.years %}<option {% if y == stats.year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
-    <button class="button" type="submit">Ver</button>
-    <a class="button" href="/books">Estante</a>
-  </form>
+  <div class="heading-actions">
+    <a class="button shelf-back" href="/books">← Estante</a>
+    <form method="get" action="/books/dashboard" class="dashboard-year">
+      <label>Leituras de <select name="year">{% for y in stats.years %}<option {% if y == stats.year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+      <button class="button" type="submit">Ver</button>
+    </form>
+  </div>
 </div>
 <section class="kpi-grid">
   <article class="kpi"><span>Lidos em {{ stats.year }}</span><strong>{{ k.read_in_year }}</strong></article>

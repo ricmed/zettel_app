@@ -1,5 +1,7 @@
 /* Estante (ADR-068): lista, galeria, quadro, detalhe do livro e gráficos SVG. */
 .heading-actions{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.dashboard-year{display:flex;align-items:flex-end;gap:8px}
+.button.shelf-back{color:var(--accent-dark)}
 .heading-actions label{display:flex;flex-direction:column;font-size:12px}
 .page-heading:has(.shelf-heading-actions)>div:first-child{flex:1 1 50%;min-width:0}
 .shelf-heading-actions{flex:0 0 50%;width:50%;max-width:50%;align-items:center;gap:16px}
