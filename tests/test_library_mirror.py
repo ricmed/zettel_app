@@ -185,6 +185,42 @@ def test_a_chapter_leaves_the_shelf_when_the_file_says_so(tmp_path):
     db.close()
 
 
+def test_year_chart_is_the_last_ten_years_and_scores_leave_zero(tmp_path):
+    from zettel.library.schema import schema_for
+    from zettel.library.stats import build_dashboard
+
+    class Shelf:
+        def list_shelf_rows(self, _types):
+            base = {
+                "genres_json": "[]",
+                "ratings_json": "{}",
+                "country": None,
+                "format": None,
+                "status": None,
+                "nature": None,
+            }
+            return [
+                {**base, "title": "Alto", "score": 4.96, "source_id": "a"},
+                {**base, "title": "Baixo", "score": 4.70, "source_id": "b"},
+            ]
+
+        def list_shelf_readings(self, _types):
+            return [
+                {"end_date": "1998-06-01", "source_id": "a", "pages": 10},
+                {"end_date": "2016-06-01", "source_id": "a", "pages": 10},
+                {"end_date": "2026-01-02", "source_id": "b", "pages": 10},
+            ]
+
+    cfg = library_config(tmp_path)
+    dashboard = build_dashboard(Shelf(), schema_for(cfg), 2024, ["livro"], current_year=2026)
+    labels = [bar.label for bar in dashboard["per_year"].bars]
+    assert labels == [f"{y}" for y in range(2017, 2027)]
+    assert dashboard["per_year"].bars[-1].value == 1
+    assert 1998 in dashboard["years"]
+    assert dashboard["top_rated"].floor < 4.70
+    assert dashboard["top_rated"].floor < dashboard["top_rated"].peak
+
+
 def test_dashboard_averages_the_ratings_column(tmp_path):
     from zettel.library.schema import schema_for
     from zettel.library.stats import build_dashboard

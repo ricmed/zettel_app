@@ -21,9 +21,11 @@
 .desk-canvas form{margin:0}
 .desk-canvas small{flex:1 1 280px;margin:0;font-size:12px}
 .desk-hidden{display:none}
-.desk-create{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
-.desk-create label{flex:1 1 220px}
-.desk-create input[type=text]{flex:1 1 220px}
+.desk-create{display:flex;flex-wrap:nowrap;align-items:flex-end;gap:12px}
+.desk-create label:has(input[type=text]){flex:1 1 360px;min-width:0}
+.desk-create label:has(select){flex:0 0 220px}
+.desk-create select{width:100%}
+.desk-create button{flex:none}
 .desk-section{padding:20px 22px}
 .desk-section.drop-over{outline:2px dashed var(--accent);outline-offset:4px}
 .desk-section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
@@ -77,3 +79,4 @@
 .desk-search-graph{flex:0 0 auto;margin:0;font-size:13px}
 .desk-results-group{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 4px}
 .desk-via{color:var(--accent-dark)}
+@media(max-width:800px){.desk-create{flex-wrap:wrap}.desk-create label:has(input[type=text]),.desk-create label:has(select){flex:1 1 100%}}

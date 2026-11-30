@@ -214,11 +214,16 @@ def review(
     cfg = service(request).cfg
     db = service(request).db()
     try:
-        from zettel.review import pending_dedupe_concepts
+        from zettel.review import is_extract_rejected, pending_dedupe_concepts
 
         sources = db.list_sources()
         duplicate_count = len(pending_dedupe_concepts(db, source_id or None))
         _, link_count = db.proposed_connections_page(limit=0)
+        rejected_count = sum(
+            1
+            for chunk in db.list_chunk_queue("rejected", source_id or None)
+            if is_extract_rejected(chunk)
+        )
         if queue == "links":
             items, total, page, page_count = _link_page(db, source_id, relation_type, scope, page)
             size = _DRAFT_PAGE_SIZE
@@ -250,6 +255,7 @@ def review(
         queue=queue,
         duplicate_count=duplicate_count,
         link_count=link_count,
+        rejected_count=rejected_count,
     )
 
 

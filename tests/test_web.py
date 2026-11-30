@@ -475,6 +475,63 @@ def test_preparation_stores_snapshot_without_source(web_client, monkeypatch, ext
         db.close()
 
 
+def test_attention_rows_name_confidence_bands():
+    from zettel.web.dashboard import attention_rows
+
+    rows = attention_rows(
+        {
+            "counts": {},
+            "confidence": [{"band": "media", "c": 7}, {"band": "baixissima", "c": 1}],
+        },
+        3,
+    )
+    labels = [row["label"] for row in rows]
+    assert labels.index("Confiança baixíssima") < labels.index("Confiança média")
+    assert "Confiança alta" not in labels
+    rejected = next(row for row in rows if row["label"] == "Rejeitados pelo extract")
+    assert rejected["value"] == 3
+    assert rejected["href"] == "/review?queue=rejected"
+
+
+def test_overview_attention_and_side_by_side_runs(web_client):
+    client, _ = web_client
+    login(client)
+    page = client.get("/").text
+    assert "Atenção" in page
+    assert "Qualidade do acervo" not in page
+    assert "Confiança dos drafts" not in page
+    assert "Rejeitados pelo extract" in page
+    assert 'href="/notes?origin=manual"' in page
+    assert 'href="/review?queue=links"' in page
+    assert 'href="/review?queue=rejected"' in page
+    assert "Custos por fonte" in page
+    runs = page.index("Runs do pipeline")
+    activity = page.index("Atividade recente")
+    hubs = page.index("Hubs por grau ponderado")
+    assert (
+        page.index('class="grid-2 align-start hubs-wide"') < page.index("Conexões por tipo") < hubs
+    )
+    assert page.index('class="grid-2 align-start equal-cols"') < runs < activity
+    css = client.get("/static/app.css").text
+    assert ".grid-2{" in css
+    assert ".grid-2.align-start{align-items:start}" in css
+    assert ".grid-2.hubs-wide{grid-template-columns:minmax(200px,.62fr) 1.55fr}" in css
+    assert ".grid-2.equal-cols{grid-template-columns:1fr 1fr}" in css
+
+
+def test_login_card_follows_dark_theme(web_client):
+    """The login card is hardcoded white in app.css; dark text needs an override."""
+    client, _ = web_client
+    page = client.get("/login")
+    assert 'class="login-card"' in page.text
+    css = client.get("/static/theme.css").text
+    assert '[data-theme="dark"] .login-card' in css
+    assert "background: var(--card)" in css
+    assert "color: var(--ink)" in css
+    assert "color: var(--muted)" in css
+    assert 'input[type="password"]' in css
+
+
 def test_favicon_serves_brand_mark(web_client):
     client, _ = web_client
     icon = client.get("/favicon.ico")
@@ -827,6 +884,23 @@ def test_upload_keeps_pending_list_on_errors_and_rejects_invalid_files(web_clien
         assert 'value="scan.pdf"' in response.text
         assert "Configurar processamento" in response.text
     assert (tmp_path / "inbox" / "text.txt").read_bytes() == b"text"
+
+
+def test_nav_groups_without_horizontal_scroll(web_client):
+    client, _ = web_client
+    login(client)
+    home = client.get("/").text
+    for label in ("Operar", "Notas", "Acervo", "Mesas", "Estante", "Sistema", "Criar notas"):
+        assert label in home
+    assert "Configuração / saúde" not in home
+    assert 'href="/settings">Configuração</a>' in home
+    css = client.get("/static/app.css").text
+    assert "nav{display:flex;gap:5px;flex:1;flex-wrap:wrap;overflow:visible" in css
+    documents = client.get("/documents").text
+    assert "Documentos" in documents
+    assert 'class="nav-group active"' in documents
+    assert "<h1>Configuração / saúde</h1>" in client.get("/settings").text
+    assert "Criar notas" in client.get("/notes/new").text
 
 
 def test_navigation_and_retry_job_flow(web_client):
@@ -1183,7 +1257,8 @@ def test_manual_source_lists_bibliography_options_before_reference(web_client):
         "biblio_sample",
     ):
         assert len(re.findall(rf'<(?:input|textarea|select)\b[^>]*\bname="{field}"', page)) == 1
-    assert "<details" not in page
+    form = page.split('id="manual-note-form"', 1)[1].split("</form>", 1)[0]
+    assert "<details" not in form
 
 
 def test_manual_source_scaffold_can_be_created_without_overwrite(web_client):
@@ -1524,6 +1599,124 @@ def test_review_draft_renders_tex_in_thesis(web_client):
     assert "<math" in page.text
     assert "<msub>" in page.text
     assert "$Z_t$" not in page.text
+
+
+def test_rejected_tab_counts_extract_only_and_note_forms_share_a_line(web_client):
+    import json
+
+    client, _ = web_client
+    csrf = login(client)
+    db = client.app.state.service.db()
+    try:
+        db.upsert_source("@Book2024", "Book2024", "Livro", ["Autor"], 2024, "h", "/x.md", "md")
+        db.upsert_chapter("@Book2024::ch000", "@Book2024", "Cap", "ch")
+        db.upsert_chunk(
+            "@Book2024::ch000::rej",
+            "@Book2024",
+            "@Book2024::ch000",
+            "texto do extract",
+            "ck",
+            status="rejected",
+            chunk_index=0,
+            summary_json=json.dumps({"candidates": []}),
+        )
+        db.upsert_chunk(
+            "@Book2024::ch000::rev",
+            "@Book2024",
+            "@Book2024::ch000",
+            "texto do revisor",
+            "ckr",
+            status="rejected",
+            chunk_index=1,
+            summary_json=json.dumps({"candidates": [{"thesis": "TESE_DO_REVISOR"}]}),
+        )
+        db.upsert_note("n1", None, "30_Permanent/a.md", title="Origem")
+        db.upsert_note("n2", None, "30_Permanent/b.md", title="Alvo")
+        db.upsert_note_connection("n1", "n2", "exemplifies")
+    finally:
+        db.close()
+
+    drafts = client.get("/review").text
+    assert "Rejeitados pelo extract (1)" in drafts
+    rejected = client.get("/review?queue=rejected").text
+    assert "Rejeitados pelo extract (1)" in rejected
+    assert "TESE_DO_REVISOR" not in rejected
+
+    created = client.post(
+        "/projetos",
+        data={"csrf": csrf, "title": "Mesa teste", "style": "academic"},
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    note = client.get("/notes/n1").text
+    assert "exemplifica" in note
+    assert "· 1 nota" in note
+    assert "1 notas" not in note
+    assert 'class="mesa-add"' in note
+    assert 'name="projeto"' in note
+    css = client.get("/static/app.css").text
+    assert ".mesa-add{display:flex;flex-wrap:nowrap" in css
+    assert "width:auto" in css
+    projects = client.get("/projetos").text
+    assert 'class="desk-create"' in projects
+    project_css = client.get("/static/project.css").text
+    assert "flex:1 1 360px" in project_css
+    assert ".desk-create{flex-wrap:wrap}" in project_css
+    shelf = client.get("/books").text
+    assert "Painel de leituras →" in shelf
+    dashboard = client.get("/books/dashboard").text
+    assert 'class="button shelf-panel" href="/books">← Estante</a>' in dashboard
+    shelf_css = client.get("/static/library.css").text
+    assert ".dashboard-year label{flex-direction:row" in shelf_css
+    assert dashboard.count('class="grid-2 equal-cols"') == 4
+    assert "Leituras de" in dashboard
+    form = dashboard[dashboard.index('action="/books/dashboard"') : dashboard.index("</form>")]
+    assert "Estante" not in form
+
+
+def test_documents_pages_sources_and_shortens_the_pipeline_copy(web_client):
+    client, _ = web_client
+    login(client)
+    db = client.app.state.service.db()
+    try:
+        for index in range(21):
+            source_id = f"@S{index:02d}"
+            db.upsert_source(
+                source_id,
+                f"S{index:02d}",
+                f"Fonte {index:02d}",
+                ["A"],
+                2024,
+                "h",
+                f"/{index}.md",
+                "md",
+            )
+            db.conn.execute(
+                "UPDATE sources SET created_at=? WHERE source_id=?",
+                (f"2026-01-{(index + 1):02d}T00:00:00+00:00", source_id),
+            )
+        db.conn.commit()
+    finally:
+        db.close()
+
+    first = client.get("/documents").text
+    second = client.get("/documents?page=2").text
+    third = client.get("/documents?page=3").text
+    assert "Página 1 de 3" in first
+    assert "Página 2 de 3" in second
+    assert "Página 3 de 3" in third
+    assert first.index("<code>S20</code>") < first.index("20/01/2026 21:00")
+    assert "<code>S11</code>" in first
+    assert "<code>S10</code>" not in first
+    assert "<code>S10</code>" in second
+    assert "<code>S00</code>" not in second
+    assert "<code>S00</code>" in third
+    assert 'id="fontes"' in first
+    assert 'href="/documents?page=2#fontes"' in first
+    assert "Harvest, extract, review, connect e garden no inbox inteiro." in first
+    assert 'aria-label="Como funciona"' in first
+    assert "Drafts de outras fontes ficam como estão." in first
+    assert 'data-confirm="Executar o pipeline completo agora?"' in first
 
 
 def test_documents_can_queue_full_pipeline(web_client, monkeypatch):

@@ -22,6 +22,7 @@ router = APIRouter()
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".md", ".markdown", ".txt"}
+_SOURCES_PAGE = 10
 
 
 def _file_needs_harvest(db: Any, cfg: Any, file_path: Path) -> bool:
@@ -63,7 +64,22 @@ def _list_pending_inbox(db: Any, cfg: Any) -> list[dict[str, Any]]:
     return pending
 
 
-def _documents_page(request: Request, *, status_code: int = 200, error: str | None = None):
+def _source_page(raw: str, total: int) -> tuple[int, int, tuple[int, int]]:
+    """Clamp ``page`` the way ``/notes`` does, then slice the already loaded list."""
+    pages = max(1, (total + _SOURCES_PAGE - 1) // _SOURCES_PAGE)
+    current = int(raw) if raw.isdecimal() and len(raw) <= 6 and int(raw) > 0 else 1
+    current = min(current, pages)
+    start = (current - 1) * _SOURCES_PAGE
+    return current, pages, (start, start + _SOURCES_PAGE)
+
+
+def _documents_page(
+    request: Request,
+    *,
+    status_code: int = 200,
+    error: str | None = None,
+    page: str = "1",
+):
     svc = service(request)
     cfg = svc.cfg
     db = svc.db()
@@ -72,11 +88,17 @@ def _documents_page(request: Request, *, status_code: int = 200, error: str | No
         inbox = _list_pending_inbox(db, cfg)
     finally:
         db.close()
+    # ``created_at`` is the harvest moment. ``updated_at`` also moves on shelf edits.
+    sources.sort(key=lambda row: row.get("created_at") or "", reverse=True)
+    current, pages, bounds = _source_page(page, len(sources))
     return render(
         request,
         "documents.html",
         page="documents",
-        sources=sources,
+        sources=sources[bounds[0] : bounds[1]],
+        source_total=len(sources),
+        source_page=current,
+        source_pages=pages,
         inbox=inbox,
         run_all_blocker=blocker(cfg, "run_all"),
         auto_approve_warning=_auto_approve_warning(),
@@ -86,10 +108,10 @@ def _documents_page(request: Request, *, status_code: int = 200, error: str | No
 
 
 @router.get("/documents", response_class=HTMLResponse)
-def documents(request: Request):
+def documents(request: Request, page: str = "1"):
     if not authenticated(request):
         return redirect_login()
-    return _documents_page(request)
+    return _documents_page(request, page=page)
 
 
 @router.post("/documents/upload", response_class=HTMLResponse)

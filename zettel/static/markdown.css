@@ -18,8 +18,74 @@ select {
   gap: 24px;
 }
 
-.pipeline-launch h2 {
+.pipeline-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 8px;
+}
+
+.pipeline-title h2,
+.pipeline-launch h2 {
+  margin: 0;
+}
+
+.inline-help {
+  position: relative;
+  font: 600 13px/1 inherit;
+}
+
+.inline-help summary {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.inline-help summary::-webkit-details-marker {
+  display: none;
+}
+
+.inline-help[open] > div {
+  position: absolute;
+  z-index: 5;
+  top: 28px;
+  left: 0;
+  width: min(420px, 70vw);
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font: 400 13px/1.5 Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.inline-help p {
+  margin: 0 0 8px;
+}
+
+.inline-help p:last-child {
+  margin-bottom: 0;
+}
+
+#fontes {
+  scroll-margin-top: 16px;
+}
+
+.library-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .pipeline-launch p {

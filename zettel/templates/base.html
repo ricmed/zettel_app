@@ -14,8 +14,35 @@
 <body>
 <header class="topbar"><a class="brand" href="/">zettel<span>.</span></a>
 {% if authenticated %}
-<nav>{% for href,label,key in [('/', 'Visão geral','overview'),('/documents', 'Documentos','documents'),('/pipeline','Pipeline','pipeline'),('/review','Revisão','review'),('/notes','Notas / MOCs','notes'),('/notes/new','Criar notas','manual-notes'),('/studio','Acervo','studio'),('/projetos','Mesas','projects'),('/books','Estante','library'),('/runs','Execuções','runs'),('/backup','Backup','backup'),('/settings','Configuração / saúde','settings')] %}
-<a class="{% if page == key %}active{% endif %}" href="{{ href }}">{{ label }}</a>{% endfor %}</nav>
+<nav>
+<a class="{% if page == 'overview' %}active{% endif %}" href="/">Visão geral</a>
+<details class="nav-group{% if page in ('documents', 'pipeline', 'review') %} active{% endif %}">
+<summary>Operar</summary>
+<div>
+<a class="{% if page == 'documents' %}active{% endif %}" href="/documents">Documentos</a>
+<a class="{% if page == 'pipeline' %}active{% endif %}" href="/pipeline">Pipeline</a>
+<a class="{% if page == 'review' %}active{% endif %}" href="/review">Revisão</a>
+</div>
+</details>
+<span class="nav-split">
+<a class="{% if page == 'notes' %}active{% endif %}" href="/notes">Notas</a>
+<details class="nav-group{% if page == 'manual-notes' %} active{% endif %}">
+<summary aria-label="Criar notas">▾</summary>
+<div><a class="{% if page == 'manual-notes' %}active{% endif %}" href="/notes/new">Criar notas</a></div>
+</details>
+</span>
+<a class="{% if page == 'studio' %}active{% endif %}" href="/studio">Acervo</a>
+<a class="{% if page == 'projects' %}active{% endif %}" href="/projetos">Mesas</a>
+<a class="{% if page == 'library' %}active{% endif %}" href="/books">Estante</a>
+<details class="nav-group{% if page in ('runs', 'backup', 'settings') %} active{% endif %}">
+<summary>Sistema</summary>
+<div>
+<a class="{% if page == 'runs' %}active{% endif %}" href="/runs">Execuções</a>
+<a class="{% if page == 'backup' %}active{% endif %}" href="/backup">Backup</a>
+<a class="{% if page == 'settings' %}active{% endif %}" href="/settings">Configuração</a>
+</div>
+</details>
+</nav>
 {% endif %}
 <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Ativar modo escuro" title="Alternar tema"><span aria-hidden="true">◐</span><span class="theme-label">Escuro</span></button>
 {% if authenticated %}

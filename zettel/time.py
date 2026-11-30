@@ -39,5 +39,5 @@ def format_local_datetime(
         raise ValueError(msg)
     local = dt.astimezone(ZoneInfo(vault_timezone))
     if style == "date":
-        return local.date().isoformat()
+        return local.strftime("%d/%m/%Y")
     return local.strftime("%d/%m/%Y %H:%M")
