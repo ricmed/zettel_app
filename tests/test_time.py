@@ -42,6 +42,13 @@ def test_format_local_datetime_date_style():
     assert format_local_datetime(utc, "America/Sao_Paulo", style="date") == "15/03/2026"
 
 
+def test_local_dt_filter_renders_blank_when_the_timestamp_is_missing():
+    from zettel.web.rendering import _local_dt_filter
+
+    assert _local_dt_filter(None) == ""
+    assert _local_dt_filter("") == ""
+
+
 def test_format_local_datetime_rejects_naive():
     with pytest.raises(ValueError, match="timezone-aware"):
         format_local_datetime("2026-03-15T12:00:00", "America/Sao_Paulo")

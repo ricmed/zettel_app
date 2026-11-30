@@ -187,7 +187,7 @@ def test_a_chapter_leaves_the_shelf_when_the_file_says_so(tmp_path):
 
 def test_year_chart_is_the_last_ten_years_and_scores_leave_zero(tmp_path):
     from zettel.library.schema import schema_for
-    from zettel.library.stats import build_dashboard
+    from zettel.library.stats import _score_floor, build_dashboard
 
     class Shelf:
         def list_shelf_rows(self, _types):
@@ -212,13 +212,20 @@ def test_year_chart_is_the_last_ten_years_and_scores_leave_zero(tmp_path):
             ]
 
     cfg = library_config(tmp_path)
-    dashboard = build_dashboard(Shelf(), schema_for(cfg), 2024, ["livro"], current_year=2026)
+    schema = schema_for(cfg)
+    dashboard = build_dashboard(Shelf(), schema, 2024, ["livro"], current_year=2026)
     labels = [bar.label for bar in dashboard["per_year"].bars]
     assert labels == [f"{y}" for y in range(2017, 2027)]
     assert dashboard["per_year"].bars[-1].value == 1
     assert 1998 in dashboard["years"]
-    assert dashboard["top_rated"].floor < 4.70
-    assert dashboard["top_rated"].floor < dashboard["top_rated"].peak
+    assert round(dashboard["top_rated"].floor, 2) == 4.44
+
+    past = build_dashboard(Shelf(), schema, 2016, ["livro"], current_year=2026)
+    past_labels = [bar.label for bar in past["per_year"].bars]
+    assert past_labels == [f"{y}" for y in range(2007, 2017)]
+    assert past["per_year"].bars[past_labels.index("2016")].value == 1
+
+    assert _score_floor([4.70, 4.70], schema.scale.step) == 4.20
 
 
 def test_dashboard_averages_the_ratings_column(tmp_path):
