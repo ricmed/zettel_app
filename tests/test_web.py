@@ -475,6 +475,19 @@ def test_preparation_stores_snapshot_without_source(web_client, monkeypatch, ext
         db.close()
 
 
+def test_login_card_follows_dark_theme(web_client):
+    """The login card is hardcoded white in app.css; dark text needs an override."""
+    client, _ = web_client
+    page = client.get("/login")
+    assert 'class="login-card"' in page.text
+    css = client.get("/static/theme.css").text
+    assert '[data-theme="dark"] .login-card' in css
+    assert "background: var(--card)" in css
+    assert "color: var(--ink)" in css
+    assert "color: var(--muted)" in css
+    assert 'input[type="password"]' in css
+
+
 def test_favicon_serves_brand_mark(web_client):
     client, _ = web_client
     icon = client.get("/favicon.ico")

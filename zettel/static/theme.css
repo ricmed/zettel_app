@@ -50,6 +50,27 @@
   background: var(--paper);
 }
 
+[data-theme="dark"] .login-card {
+  background: var(--card);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .login-card h1,
+[data-theme="dark"] .login-card label {
+  color: var(--ink);
+}
+
+[data-theme="dark"] .login-card p,
+[data-theme="dark"] .login-card small {
+  color: var(--muted);
+}
+
+[data-theme="dark"] .login-card input[type="password"] {
+  background: var(--surface-input);
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+}
+
 [data-theme="dark"] .topbar nav {
   background: var(--paper);
 }
