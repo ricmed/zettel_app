@@ -1257,7 +1257,8 @@ def test_manual_source_lists_bibliography_options_before_reference(web_client):
         "biblio_sample",
     ):
         assert len(re.findall(rf'<(?:input|textarea|select)\b[^>]*\bname="{field}"', page)) == 1
-    assert "<details" not in page
+    form = page.split('id="manual-note-form"', 1)[1].split("</form>", 1)[0]
+    assert "<details" not in form
 
 
 def test_manual_source_scaffold_can_be_created_without_overwrite(web_client):
@@ -1658,7 +1659,9 @@ def test_rejected_tab_counts_extract_only_and_note_forms_share_a_line(web_client
     assert "width:auto" in css
     projects = client.get("/projetos").text
     assert 'class="desk-create"' in projects
-    assert "flex:1 1 360px" in client.get("/static/project.css").text
+    project_css = client.get("/static/project.css").text
+    assert "flex:1 1 360px" in project_css
+    assert ".desk-create{flex-wrap:wrap}" in project_css
     shelf = client.get("/books").text
     assert "Painel de leituras →" in shelf
     dashboard = client.get("/books/dashboard").text

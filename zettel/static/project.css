@@ -79,3 +79,4 @@
 .desk-search-graph{flex:0 0 auto;margin:0;font-size:13px}
 .desk-results-group{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 4px}
 .desk-via{color:var(--accent-dark)}
+@media(max-width:800px){.desk-create{flex-wrap:wrap}.desk-create label:has(input[type=text]),.desk-create label:has(select){flex:1 1 100%}}
