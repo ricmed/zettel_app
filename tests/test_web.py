@@ -1576,6 +1576,44 @@ def test_review_draft_renders_tex_in_thesis(web_client):
     assert "$Z_t$" not in page.text
 
 
+def test_documents_pages_sources_and_shortens_the_pipeline_copy(web_client):
+    client, _ = web_client
+    login(client)
+    db = client.app.state.service.db()
+    try:
+        for index in range(21):
+            source_id = f"@S{index:02d}"
+            db.upsert_source(
+                source_id,
+                f"S{index:02d}",
+                f"Fonte {index:02d}",
+                ["A"],
+                2024,
+                "h",
+                f"/{index}.md",
+                "md",
+            )
+            db.conn.execute(
+                "UPDATE sources SET created_at=? WHERE source_id=?",
+                (f"2026-01-{(index + 1):02d}T00:00:00+00:00", source_id),
+            )
+        db.conn.commit()
+    finally:
+        db.close()
+
+    first = client.get("/documents").text
+    second = client.get("/documents?page=2").text
+    assert "Página 1 de 2" in first
+    assert "Página 2 de 2" in second
+    assert "<code>S20</code>" in first
+    assert "<code>S00</code>" not in first
+    assert "<code>S00</code>" in second
+    assert "Harvest, extract, review, connect e garden no inbox inteiro." in first
+    assert 'aria-label="Como funciona"' in first
+    assert "Drafts de outras fontes ficam como estão." in first
+    assert 'data-confirm="Executar o pipeline completo agora?"' in first
+
+
 def test_documents_can_queue_full_pipeline(web_client, monkeypatch):
     client, _ = web_client
     csrf = login(client)
