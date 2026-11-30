@@ -879,6 +879,23 @@ def test_upload_keeps_pending_list_on_errors_and_rejects_invalid_files(web_clien
     assert (tmp_path / "inbox" / "text.txt").read_bytes() == b"text"
 
 
+def test_nav_groups_without_horizontal_scroll(web_client):
+    client, _ = web_client
+    login(client)
+    home = client.get("/").text
+    for label in ("Operar", "Notas", "Acervo", "Mesas", "Estante", "Sistema", "Criar notas"):
+        assert label in home
+    assert "Configuração / saúde" not in home
+    assert 'href="/settings">Configuração</a>' in home
+    css = client.get("/static/app.css").text
+    assert "nav{display:flex;gap:5px;flex:1;flex-wrap:wrap;overflow:visible" in css
+    documents = client.get("/documents").text
+    assert "Documentos" in documents
+    assert 'class="nav-group active"' in documents
+    assert "<h1>Configuração / saúde</h1>" in client.get("/settings").text
+    assert "Criar notas" in client.get("/notes/new").text
+
+
 def test_navigation_and_retry_job_flow(web_client):
     client, _ = web_client
     csrf = login(client)

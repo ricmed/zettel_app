@@ -14,6 +14,21 @@
     font-size: 11px;
   }
 
+  .topbar .nav-group,
+  .topbar .nav-split {
+    grid-column: 1 / -1;
+  }
+
+  .topbar .nav-group[open] > div {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
   .shell {
     padding-top: 112px;
   }
