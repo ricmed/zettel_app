@@ -507,9 +507,16 @@ def test_overview_attention_and_side_by_side_runs(web_client):
     assert "Custos por fonte" in page
     runs = page.index("Runs do pipeline")
     activity = page.index("Atividade recente")
-    assert page.rindex('class="grid-2 align-start"') < runs < activity
-    assert ".grid-2{" in client.get("/static/app.css").text
-    assert ".grid-2.align-start{align-items:start}" in client.get("/static/app.css").text
+    hubs = page.index("Hubs por grau ponderado")
+    assert (
+        page.index('class="grid-2 align-start hubs-wide"') < page.index("Conexões por tipo") < hubs
+    )
+    assert page.index('class="grid-2 align-start equal-cols"') < runs < activity
+    css = client.get("/static/app.css").text
+    assert ".grid-2{" in css
+    assert ".grid-2.align-start{align-items:start}" in css
+    assert ".grid-2.hubs-wide{grid-template-columns:minmax(200px,.62fr) 1.55fr}" in css
+    assert ".grid-2.equal-cols{grid-template-columns:1fr 1fr}" in css
 
 
 def test_login_card_follows_dark_theme(web_client):
