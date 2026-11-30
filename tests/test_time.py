@@ -39,7 +39,7 @@ def test_format_local_datetime_from_utc():
 
 def test_format_local_datetime_date_style():
     utc = datetime(2026, 3, 15, 15, 30, tzinfo=UTC).isoformat()
-    assert format_local_datetime(utc, "America/Sao_Paulo", style="date") == "2026-03-15"
+    assert format_local_datetime(utc, "America/Sao_Paulo", style="date") == "15/03/2026"
 
 
 def test_format_local_datetime_rejects_naive():
