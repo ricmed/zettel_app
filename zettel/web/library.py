@@ -295,7 +295,13 @@ def books_dashboard(request: Request):
     try:
         raw = request.query_params.get("year", "")
         year = int(raw) if raw.isdecimal() and len(raw) == 4 else _today(cfg).year
-        stats = build_dashboard(db, schema_for(cfg), year, list(cfg.library.document_types))
+        stats = build_dashboard(
+            db,
+            schema_for(cfg),
+            year,
+            list(cfg.library.document_types),
+            current_year=_today(cfg).year,
+        )
     finally:
         db.close()
     return render(request, "books_dashboard.html", page="library", stats=stats)

@@ -31,6 +31,7 @@ class Chart:
     title: str
     bars: list[Bar] = field(default_factory=list)
     caption: str = ""
+    floor: float = 0.0
 
     @property
     def peak(self) -> float:
@@ -57,8 +58,21 @@ def _fmt(value: float) -> str:
     return f"{value:.2f}".replace(".", ",")
 
 
+def _score_floor(values: list[float]) -> float:
+    """Start the bar scale below the lowest score so close ratings separate."""
+    lo, hi = min(values), max(values)
+    span = hi - lo
+    gap = span if span else max(hi * 0.05, 0.25)
+    return max(0.0, lo - gap)
+
+
 def build_dashboard(
-    db: Any, schema: LibrarySchema, year: int, document_types: list[str]
+    db: Any,
+    schema: LibrarySchema,
+    year: int,
+    document_types: list[str],
+    *,
+    current_year: int | None = None,
 ) -> dict[str, Any]:
     books = db.list_shelf_rows(document_types)
     readings = db.list_shelf_readings(document_types)
@@ -81,9 +95,11 @@ def build_dashboard(
         [Bar(MONTHS[m - 1], per_month.get(m, 0), str(per_month.get(m, 0))) for m in range(1, 13)],
     )
     per_year = Counter(r["end_date"][:4] for r in finished)
+    latest = current_year if current_year is not None else year
+    window = [f"{y:04d}" for y in range(latest - 9, latest + 1)]
     years = Chart(
         "Leituras terminadas por ano",
-        [Bar(y, per_year[y], str(per_year[y]), f"/books?year={y}") for y in sorted(per_year)],
+        [Bar(y, per_year[y], str(per_year[y]), f"/books?year={y}") for y in window],
     )
 
     step = schema.scale.step
@@ -113,9 +129,13 @@ def build_dashboard(
         (b for b in books if b.get("score") is not None),
         key=lambda b: (-b["score"], b["title"]),
     )[:10]
+    rated_values = [b["score"] for b in top]
+    floor = _score_floor(rated_values) if rated_values else 0.0
     top_rated = Chart(
         "Mais bem avaliados",
         [Bar(b["title"], b["score"], _fmt(b["score"]), f"/books/{b['source_id']}") for b in top],
+        caption=f"Escala a partir de {_fmt(floor)}." if rated_values else "",
+        floor=floor,
     )
 
     sums: dict[str, list[float]] = defaultdict(list)

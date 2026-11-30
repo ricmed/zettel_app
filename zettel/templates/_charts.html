@@ -1,19 +1,19 @@
 {# Gráficos da Estante (ADR-068): barras de uma série em SVG, sem JS e sem atributo de estilo
    (CSP do ADR-022). Cores e texto vêm de classes em library.css, que seguem o tema.
    Cada barra tem <title> (dica ao passar o mouse) e o valor escrito ao lado. #}
-{% macro hbar(chart, label_width=170, width=640) %}
+{% macro hbar(chart, label_width=170, width=640, row=26) %}
 {% set plot = width - label_width - 60 %}
-{% set row = 26 %}
+{% set span = chart.peak - chart.floor %}
 <figure class="chart">
   <figcaption>{{ chart.title }}</figcaption>
   {% if chart.bars %}
   <svg class="chart-svg" viewBox="0 0 {{ width }} {{ chart.bars|length * row + 6 }}" width="100%" role="img" aria-label="{{ chart.title }}">
-    {% for bar in chart.bars %}{% set y = loop.index0 * row + 3 %}{% set w = (bar.value / chart.peak * plot) if bar.value else 0 %}
+    {% for bar in chart.bars %}{% set y = loop.index0 * row + 3 %}{% set w = ((bar.value - chart.floor) / span * plot) if bar.value and span > 0 else 0 %}
     <g class="chart-row">
       <title>{{ bar.label }}: {{ bar.display }}</title>
-      <text class="chart-label" x="{{ label_width - 10 }}" y="{{ y + 15 }}" text-anchor="end">{{ bar.label|truncate(26, True, '…') }}</text>
+      <text class="chart-label" x="{{ label_width - 10 }}" y="{{ y + row - 11 }}" text-anchor="end">{{ bar.label|truncate(26, True, '…') }}</text>
       {% if w %}<rect class="chart-bar" x="{{ label_width }}" y="{{ y + 3 }}" width="{{ '%.1f'|format(w if w > 4 else 4) }}" height="{{ row - 9 }}" rx="4"></rect>{% endif %}
-      <text class="chart-value" x="{{ '%.1f'|format(label_width + w + 6) }}" y="{{ y + 15 }}">{{ bar.display }}</text>
+      <text class="chart-value" x="{{ '%.1f'|format(label_width + w + 6) }}" y="{{ y + row - 11 }}">{{ bar.display }}</text>
     </g>{% endfor %}
   </svg>
   <details class="chart-table"><summary>Ver como tabela</summary>

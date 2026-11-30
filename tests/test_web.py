@@ -1662,7 +1662,10 @@ def test_rejected_tab_counts_extract_only_and_note_forms_share_a_line(web_client
     shelf = client.get("/books").text
     assert "Painel de leituras →" in shelf
     dashboard = client.get("/books/dashboard").text
-    assert "← Estante" in dashboard
+    assert 'class="button shelf-panel" href="/books">← Estante</a>' in dashboard
+    shelf_css = client.get("/static/library.css").text
+    assert ".dashboard-year label{flex-direction:row" in shelf_css
+    assert dashboard.count('class="grid-2 equal-cols"') == 4
     assert "Leituras de" in dashboard
     form = dashboard[dashboard.index('action="/books/dashboard"') : dashboard.index("</form>")]
     assert "Estante" not in form
