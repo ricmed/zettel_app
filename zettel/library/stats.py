@@ -58,12 +58,25 @@ def _fmt(value: float) -> str:
     return f"{value:.2f}".replace(".", ",")
 
 
-def _score_floor(values: list[float]) -> float:
-    """Start the bar scale below the lowest score so close ratings separate."""
+def _score_floor(values: list[float], step: float) -> float:
+    """Place the axis below the lowest score.
+
+    A real spread uses that spread as the margin, so the lowest bar sits near
+    the middle of the plot. Identical scores have no spread to show: the margin
+    is one step of the rating scale, not a fraction of the score.
+    """
     lo, hi = min(values), max(values)
     span = hi - lo
-    gap = span if span else max(hi * 0.05, 0.25)
+    gap = span if span else step
     return max(0.0, lo - gap)
+
+
+def _year_labels(selected: int, current: int) -> list[str]:
+    """Ten years ending at ``current``, shifted so ``selected`` is on the chart."""
+    end = current
+    if selected < end - 9 or selected > end:
+        end = selected
+    return [f"{year:04d}" for year in range(end - 9, end + 1)]
 
 
 def build_dashboard(
@@ -96,7 +109,7 @@ def build_dashboard(
     )
     per_year = Counter(r["end_date"][:4] for r in finished)
     latest = current_year if current_year is not None else year
-    window = [f"{y:04d}" for y in range(latest - 9, latest + 1)]
+    window = _year_labels(year, latest)
     years = Chart(
         "Leituras terminadas por ano",
         [Bar(y, per_year[y], str(per_year[y]), f"/books?year={y}") for y in window],
@@ -130,7 +143,7 @@ def build_dashboard(
         key=lambda b: (-b["score"], b["title"]),
     )[:10]
     rated_values = [b["score"] for b in top]
-    floor = _score_floor(rated_values) if rated_values else 0.0
+    floor = _score_floor(rated_values, schema.scale.step) if rated_values else 0.0
     top_rated = Chart(
         "Mais bem avaliados",
         [Bar(b["title"], b["score"], _fmt(b["score"]), f"/books/{b['source_id']}") for b in top],
