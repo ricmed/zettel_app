@@ -465,6 +465,8 @@ web:
     - "localhost:*"
     - "[::1]"
     - "[::1]:*"
+    - zettel-app.ricmed.dev
+    - "zettel-app.ricmed.dev:*"
   mcp_allow_write: false       # bot: cadastro, avaliacao, leitura, nota sem modelo
   mcp_allow_paid: false        # bot: catalogo, busca semantica, pergunta, artigo, nota com modelo
 
