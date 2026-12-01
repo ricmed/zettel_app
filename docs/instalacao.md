@@ -187,10 +187,9 @@ A CLI roda no mesmo container: `docker compose run --rm zettel python -m zettel 
 |---|---|
 | `./data` | `state.db`, Chroma, inbox, cache |
 | `./vault` | o vault: abra esta pasta no Obsidian do host |
-| `./config` (somente leitura) | `config.yaml` e taxonomia, editáveis sem rebuild |
 | volume `model-cache` | cache do HuggingFace, onde o Docling guarda os modelos de PDF |
 
-O processo entra como root só para preparar os volumes e em seguida roda como o usuário `zettel` (uid 1000). `docker/entrypoint.sh` cria `data/`, `vault/` e o cache do HuggingFace e, quando a pasta ainda é do root, entrega a posse a esse usuário. A imagem já traz `config/`. O Compose monta o `./config` do repositório, que contém esses arquivos. Um volume vazio e só para leitura em `/app/config` esconde o da imagem e o container não sobe: retire esse volume, ou monte um diretório que já tenha os YAML. Um volume gravável e vazio recebe a cópia de fábrica; um `config.yaml` que já esteja lá permanece. A imagem GPU (`TORCH_EXTRA=cu126`) precisa do [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) e de `gpus: all` no serviço.
+O processo entra como root só para preparar os volumes e em seguida roda como o usuário `zettel` (uid 1000). `docker/entrypoint.sh` cria `data/`, `vault/` e o cache do HuggingFace e, quando a pasta ainda é do root, entrega a posse a esse usuário. A imagem já traz `config/`, e o `docker-compose.yml` não monta `/app/config` (evitando bind mounts vazios em orquestradores como o Coolify). Caso você monte um volume explícito em `/app/config` (por exemplo via `docker-compose.override.yml`), um volume vazio e só para leitura esconde o da imagem e o container não sobe: retire esse volume, ou monte um diretório que já tenha os YAML; um volume gravável e vazio recebe a cópia de fábrica e um `config.yaml` que já esteja lá permanece. A imagem GPU (`TORCH_EXTRA=cu126`) precisa do [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) e de `gpus: all` no serviço.
 
 ---
 

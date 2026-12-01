@@ -25,7 +25,7 @@ SESSION_SECRET=...
 
 Sem `SESSION_SECRET`, nenhuma sessão é emitida e o login não funciona. Os scripts `scripts/setup.ps1` e `scripts/setup.sh` geram um quando o `.env` está sem ele. Para apontar a um YAML alternativo, use `ZETTEL_CONFIG=/caminho/config.yaml`.
 
-Em Docker, o `docker-compose.yml` sobe esse mesmo comando na porta 5000. Os segredos vêm do `.env`, e `data/`, `vault/` e `config/` são montados do host:
+Em Docker, o `docker-compose.yml` sobe esse mesmo comando na porta 5000. Os segredos vêm do `.env`, `data/` e `vault/` são montados do host, e `config/` vem na imagem:
 
 ```bash
 docker compose up -d
