@@ -34,6 +34,15 @@ seed_config() {
         echo "zettel-entrypoint: falta a config de fábrica em $src" >&2
         exit 1
     fi
+    if [ -f "$dest/config.yaml" ]; then
+        return 0
+    fi
+    # Um mount só para leitura esconde o config da imagem e não aceita a cópia.
+    # O Dockerfile não desfaz esse volume; ele precisa sair ou trazer os YAML.
+    if [ -d "$dest" ] && [ ! -w "$dest" ]; then
+        echo "zettel-entrypoint: $dest está montado só para leitura e sem config.yaml. Retire esse volume ou monte um diretório que já tenha os arquivos." >&2
+        exit 1
+    fi
     mkdir -p "$dest"
     for item in "$src"/*; do
         [ -e "$item" ] || continue
