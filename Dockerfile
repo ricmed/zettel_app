@@ -25,14 +25,23 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --extra "${TORCH_EXTRA}"
 
 FROM python:${PYTHON_VERSION}-slim
-RUN useradd --create-home --uid 1000 zettel
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gosu \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 zettel
 WORKDIR /app
 COPY --from=build --chown=zettel:zettel /app /app
+# Fora de /app/config: um volume vazio montado ali esconde o YAML da imagem.
+# O entrypoint copia estes arquivos só quando o destino ainda não os tem.
+RUN mkdir -p /opt/zettel-defaults \
+    && cp -a /app/config /opt/zettel-defaults/config
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/zettel-entrypoint
 # HF_HOME: Docling downloads its layout/table models there on the first PDF harvest;
 # docker-compose.yml keeps it in a volume so a new container does not fetch them again.
+# Sem USER: o entrypoint ajusta a posse dos volumes e só então vira zettel.
 ENV PATH="/app/.venv/bin:${PATH}" \
     HF_HOME=/home/zettel/.cache/huggingface \
     PYTHONUNBUFFERED=1
-USER zettel
 EXPOSE 5000
+ENTRYPOINT ["zettel-entrypoint"]
 CMD ["uvicorn", "zettel.web:app", "--host", "0.0.0.0", "--port", "5000"]
