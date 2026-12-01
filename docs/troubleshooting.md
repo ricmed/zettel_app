@@ -186,6 +186,21 @@ E confirme que o `reindex --force` de fato rodou (o CLI aplica automaticamente a
 
 ---
 
+## MCP no Grok Bot: "Invalid OAuth error response" ou "não ofereceu um link de login"
+
+O Zettel autentica em `/mcp` apenas com Bearer token estático (`ZETTEL_MCP_TOKEN`) e **não implementa OAuth** (`/.well-known/oauth-*`). Clientes cuja opção **HTTPS remoto** espera OAuth (como o Grok Bot) recebem HTML `404` nas rotas `/.well-known/oauth-*` ou reclamam da falta de link de login mesmo quando `POST /mcp` responde `200 OK`.
+
+- No servidor (ex.: variáveis do Coolify ou `.env`), `ZETTEL_MCP_TOKEN` deve conter **apenas o token puro**, sem a palavra `Bearer`.
+- No Grok Bot, cadastre o conector com **Transporte: Comando** usando `mcp-remote`:
+
+```bash
+bash -c 'exec npx -y mcp-remote https://<domínio>/mcp --transport http-only --header "Authorization:Bearer <ZETTEL_MCP_TOKEN>"'
+```
+
+Mais detalhes sobre endpoints, cabeçalhos e interruptores do bot em [interface-web.md](interface-web.md#mcp).
+
+---
+
 ## Ver também
 
 - [Operação](operacao.md) — reconstrução e remoção de dados

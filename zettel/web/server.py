@@ -72,8 +72,30 @@ def create_app(config_path: str | Path | None = None, routers=None) -> FastAPI:
     return application
 
 
+class _McpExact:
+    """ASGI adapter so ``/mcp`` (no trailing slash) reaches ``mcp_app`` without 307.
+
+    Starlette's ``Mount('/mcp', ...)`` redirects exact ``/mcp`` to ``/mcp/``;
+    behind a TLS-terminating proxy without ``--proxy-headers`` that 307 points
+    to ``http://`` and makes HTTP clients strip ``Authorization``.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        root = scope.get("root_path", "") + "/mcp"
+        await self.app(
+            {**scope, "path": "/", "raw_path": b"/", "root_path": root},
+            receive,
+            send,
+        )
+
+
 def _mount_mcp(application: FastAPI, config_path: str | Path | None) -> None:
     """Build /mcp from the config this app will serve. Import stays local."""
+    from starlette.routing import Route
+
     from zettel.config import load_config
     from zettel.mcp.server import build_mcp, http_app
 
@@ -81,4 +103,8 @@ def _mount_mcp(application: FastAPI, config_path: str | Path | None) -> None:
     server = build_mcp(cfg, application)
     application.state.mcp_server = server
     application.state.mcp_budget = server.budget
-    application.mount("/mcp", http_app(server, cfg))
+    mcp_app = http_app(server, cfg)
+    application.router.routes.append(
+        Route("/mcp", endpoint=_McpExact(mcp_app), include_in_schema=False)
+    )
+    application.mount("/mcp", mcp_app)

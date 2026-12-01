@@ -25,7 +25,7 @@ SESSION_SECRET=...
 
 Sem `SESSION_SECRET`, nenhuma sessão é emitida e o login não funciona. Os scripts `scripts/setup.ps1` e `scripts/setup.sh` geram um quando o `.env` está sem ele. Para apontar a um YAML alternativo, use `ZETTEL_CONFIG=/caminho/config.yaml`.
 
-Em Docker, o `docker-compose.yml` sobe esse mesmo comando na porta 5000. Os segredos vêm do `.env`, e `data/`, `vault/` e `config/` são montados do host:
+Em Docker, o `docker-compose.yml` sobe esse mesmo comando na porta 5000. Os segredos vêm do `.env`, `data/` e `vault/` são montados do host, e `config/` vem na imagem:
 
 ```bash
 docker compose up -d
@@ -63,8 +63,14 @@ Decisão: [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.m
 O mesmo processo serve um servidor MCP em `/mcp` ([ADR-073](adrs/generated/WEB/ADR-073-mcp-http-in-the-web-process.md)). Não há segundo processo e o app não termina TLS.
 
 - Na máquina local a URL é `http://127.0.0.1:5000/mcp`.
-- Na VPS que já hospeda o app, a URL é `https://<o domínio de hoje>/mcp`. O TLS continua no proxy. `web.mcp_allowed_hosts` precisa desse domínio (e do mesmo com `:*`), senão o SDK responde 421. A lista olha o header `Host`, não `X-Forwarded-Host`.
-- O bot manda `Authorization: Bearer <ZETTEL_MCP_TOKEN>`. No conector custom do grok.com é esse bearer. O token fica no ambiente, vazio no `.env.example`, e não é o `SESSION_SECRET`. Sem ele, `/mcp` responde 503. Token errado, 401, com uma trava de tentativas separada da do login.
+- Na VPS que já hospeda o app, a URL é `https://<o domínio de hoje>/mcp` (tanto `/mcp` quanto `/mcp/` respondem direto, sem redirect `307`). O TLS continua no proxy. `web.mcp_allowed_hosts` precisa desse domínio (e do mesmo com `:*`), senão o SDK responde 421. A lista olha o header `Host`, não `X-Forwarded-Host`.
+- O bot manda `Authorization: Bearer <ZETTEL_MCP_TOKEN>`. No ambiente do servidor (ex.: Coolify ou `.env`), `ZETTEL_MCP_TOKEN` guarda **apenas o token puro** (sem o prefixo `Bearer `); o prefixo vai apenas no header enviado pelo cliente. O token fica vazio no `.env.example` e não é o `SESSION_SECRET`. Sem ele, `/mcp` responde 503. Token errado, 401, com uma trava de tentativas separada da do login.
+- O servidor não implementa OAuth (`/.well-known/oauth-*`). Em clientes cuja opção **HTTPS remoto** exige fluxo OAuth — como o **Grok Bot**, que acusa falta de link de login ou `Invalid OAuth error response` — adicione o conector com **Transporte: Comando** usando a ponte `mcp-remote`:
+
+  ```bash
+  bash -c 'exec npx -y mcp-remote https://<domínio>/mcp --transport http-only --header "Authorization:Bearer <ZETTEL_MCP_TOKEN>"'
+  ```
+
 - O transporte é stateless: um POST por chamada, sem guardar `Mcp-Session-Id`.
 - `web.mcp_allow_write` e `web.mcp_allow_paid` nascem desligados. Com os dois desligados o bot ainda não cadastra nem gasta. O `zettel doctor` relata token ausente ou curto, allowlist fora do loopback (o bearer precisa do TLS do proxy) e os dois interruptores.
 - Corpo em chunks só neste caminho, até 1 MiB. O restante das rotas, inclusive o restore, fica como está.

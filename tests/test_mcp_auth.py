@@ -124,6 +124,23 @@ def test_stateless_tool_list_needs_no_session(client):
     assert {tool["name"] for tool in second.json()["result"]["tools"]} == names
 
 
+def test_mcp_accepts_exact_and_trailing_slash_without_redirect(client):
+    """Exact /mcp must not 307-redirect to /mcp/, which drops Authorization over http://."""
+    headers = {
+        "authorization": f"Bearer {TOKEN}",
+        "accept": "application/json, text/event-stream",
+        "content-type": "application/json",
+    }
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    for path in ("/mcp", "/mcp/"):
+        resp = client.post(path, json=payload, headers=headers, follow_redirects=False)
+        assert resp.status_code == 200, (path, resp.status_code, resp.headers.get("location"))
+        assert "tools" in resp.json()["result"]
+
+    unauth = client.post("/mcp", json=payload, follow_redirects=False)
+    assert unauth.status_code == 401
+
+
 def test_host_allowlist_uses_the_host_header_only(client, tmp_path, monkeypatch):
     """httpx drops Authorization when Host disagrees with the URL, so the
     disallowed host is the URL host. X-Forwarded-Host does not override it."""

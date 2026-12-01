@@ -28,9 +28,11 @@ destination file is written.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
+import logging
 import os
 import sqlite3
 import stat
@@ -45,6 +47,8 @@ from zettel.backup.crypto import decrypt_file, encrypt_file
 from zettel.config import AppConfig
 from zettel.progress import ProgressObserver, report
 from zettel.state import StateDB
+
+logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 MANIFEST_NAME = "manifest.json"
@@ -662,6 +666,7 @@ def _install_archive(
     env_kept = False
     env_target = env_path.resolve()
     actionable = [(name, dest) for name, dest in plan.items() if dest is not None]
+    actionable.sort(key=lambda item: item[0] != ENV_MEMBER)
     total = len(actionable)
     try:
         with zipfile.ZipFile(zip_path) as zf:
@@ -675,13 +680,33 @@ def _install_archive(
                     env_kept = True
                     _tick(observer, "gravação", index, total)
                     continue
-                _install_stream(
-                    zf,
-                    zf.getinfo(name),
-                    dest,
-                    restricted=name == ENV_MEMBER,
-                    sqlite=name == STATE_MEMBER,
-                )
+                try:
+                    _install_stream(
+                        zf,
+                        zf.getinfo(name),
+                        dest,
+                        restricted=name == ENV_MEMBER,
+                        sqlite=name == STATE_MEMBER,
+                    )
+                except OSError as exc:
+                    if name != ENV_MEMBER or (
+                        not isinstance(exc, PermissionError)
+                        and exc.errno not in {errno.EACCES, errno.EPERM, errno.EROFS}
+                    ):
+                        raise
+                    if force_env:
+                        raise BackupArchiveError(
+                            "Nao foi possivel gravar o .env: o diretorio de destino nao tem "
+                            "permissao de escrita. Em Docker/Coolify, configure os segredos "
+                            "pelas variaveis de ambiente."
+                        ) from exc
+                    logger.warning(
+                        "Restore: .env do backup ignorado porque %s nao e gravavel "
+                        "(em Docker/Coolify, os segredos vem das variaveis de ambiente).",
+                        dest.parent,
+                    )
+                    _tick(observer, "gravação", index, total)
+                    continue
                 if name == ENV_MEMBER:
                     env_written = True
                 _tick(observer, "gravação", index, total)

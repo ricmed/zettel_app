@@ -13,12 +13,12 @@ services:
     ports:
       - "5000:5000"
     volumes:
-      - ./data:/app/data            # state.db, chroma, inbox, cache
-      - ./vault:/app/vault          # abra esta pasta no Obsidian
-      - ./config:/app/config:ro     # config.yaml editavel sem rebuild
+      - ./data:/app/data # state.db, chroma, inbox, cache
+      - ./vault:/app/vault # abra esta pasta no Obsidian
+      # config/ vem na imagem; monte um volume só se quiser sobrescrever fora dela
       - model-cache:/home/zettel/.cache
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/login')"]
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/login')" ]
       interval: 30s
       timeout: 5s
       start_period: 30s
