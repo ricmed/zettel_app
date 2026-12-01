@@ -12,3 +12,4 @@ No modo Plan, o plano inclui a seção **Branch, tarefas e commits**, com todos 
 - **Contexto.** Ler o ADR, o README e o `CLAUDE.md` que descrevem o comportamento tocado. O plano lista o que cada um ganha de atualização; o que não muda fica dito numa frase.
 - **Comentário** em cada issue, depois do código e dos testes: o que foi feito, decisões, o que ficou de fora e problemas encontrados. Use `gh issue comment <id> --body-file ...`.
 - **Commit** semântico em PT-BR, uma frase que baste para entender a mudança. O id entra no assunto como `(#123)`, o que vincula sem fechar a issue. Detalhe, decisão e problema ficam no comentário da issue, não no corpo do commit. Exemplo: `fix(lit): coloca a explicação da imagem na primeira ocorrência (#412)`.
+- **Hierarquia de tarefas**, você pode criar Epics, Milestones, tarefas-pai e vincular os filhos, conforme a necessidade
