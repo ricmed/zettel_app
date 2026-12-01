@@ -113,6 +113,10 @@ def _bound_andamento(cfg, application):
 
 
 def _paid_on(cfg) -> None:
+    from zettel.mcp.dispatch import person_confirmed
+
+    if person_confirmed.get():
+        return
     if not cfg.web.mcp_allow_paid:
         raise ToolFailure("As tools pagas do MCP estão desligadas.")
 
@@ -241,9 +245,12 @@ def _enqueue(cfg, application, operation, payload, *, phase, confirmar, credenti
         raise ToolFailure(text)
     if reason:
         raise ToolFailure(f"Fase {phase}. Nada foi enfileirado. {reason}")
-    denied = application.state.mcp_budget.claim_paid()
-    if denied:
-        raise ToolFailure(denied)
+    from zettel.mcp.dispatch import person_confirmed
+
+    if not person_confirmed.get():
+        denied = application.state.mcp_budget.claim_paid()
+        if denied:
+            raise ToolFailure(denied)
     job_id = application.state.service.submit(operation, payload)
     if not job_id:
         raise ToolFailure("Já existe um trabalho na fila. Nada novo foi enfileirado.")

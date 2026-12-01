@@ -243,7 +243,7 @@ A Estante guarda o lado leitor: o que você leu, quando, em que formato e o que 
   - No `ask` e no artigo estilo blog essas notas entram como analogia ("Assim como Bilbo em *O Hobbit*..."). No artigo acadêmico ficam de fora (`retrieval.article.academic_include_reflective`).
   - O modo vem dos gêneros e pode ser trocado em cada livro.
 
-Páginas, operações enfileiráveis e recuperação após reinício: [docs/interface-web.md](docs/interface-web.md). O MCP do mesmo processo está nessa página, na seção MCP.
+Páginas, operações enfileiráveis, o chat e o MCP: [docs/interface-web.md](docs/interface-web.md). O único prompt novo do chat é `prompts/chat.md`, listado sem medição porque só despacha tools.
 
 ---
 

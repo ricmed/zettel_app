@@ -68,6 +68,12 @@ llm:
     base_url: https://api.deepseek.com
     temperature: null       # null = herda llm.temperature
     thinking: null
+  chat:
+    provider: deepseek
+    model: deepseek-v4-flash      # chat da interface; o mesmo par do ask
+    base_url: https://api.deepseek.com
+    temperature: null
+    thinking: null
   article:
     provider: deepseek
     model: deepseek-v4-flash      # zettel article (todos os nos)

@@ -114,6 +114,7 @@ LLM_PHASES: tuple[str, ...] = (
     "connect",
     "garden",
     "ask",
+    "chat",
     "article",
     "images",
     "summarize",
@@ -191,6 +192,7 @@ class LLMConfig(BaseModel):
     connect: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     garden: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     ask: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
+    chat: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     article: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     images: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     summarize: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)

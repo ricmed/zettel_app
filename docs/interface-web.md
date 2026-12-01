@@ -94,6 +94,10 @@ As outras exigem `web.mcp_allow_write`. Desligado, respondem desligado e não gr
 
 A lista fecha aqui. `catalogar` e `buscar_por_significado` rodam na chamada, com o lock, e gastam embedding, sem LLM. `perguntar`, `escrever_artigo` e `cadastrar_nota` com `usar_modelo` verdadeiro só enfileiram quando `confirmar` é verdadeiro, e só as operações que a interface já tem: `ask`, `article` e `manual-ztl-from-lit`. Sem `confirmar`, a resposta diz a fase (`ask`, `article` ou `connect`) e o bloqueio, e não cria linha em `web_jobs`. O artigo sai com as duas pausas de revisão desligadas. Sem credencial, o bloqueio volta e nada é enfileirado. `obter_andamento` lê estado, eventos e o Markdown; acima de 20 mil caracteres o texto aponta `/jobs/{id}` e a página continua com o resultado inteiro. O teto é de 20 jobs pagos por dia. Com `web.mcp_allow_paid` falso, nenhuma dessas tools busca nem enfileira.
 
+## Chat
+
+A página `/chat` fica ao lado de Acervo e usa a sessão de login. Ela chama as mesmas funções, não o `/mcp`, e não olha os interruptores do bot. Leitura roda na hora. Escrita e tool paga viram uma linha `pending` em `chat_messages`; confirmar ou cancelar é outro POST, com CSRF, e o segundo confirmar não executa de novo. O artigo confirmado enfileira `article` e a mensagem aponta o job. A resposta passa por `markdown.sanitize_html` e tem um botão Copiar. O modelo vê no máximo 20 mensagens ou 24 mil caracteres. `llm.chat` repete o provider e o modelo de `llm.ask`. O prompt novo é só `prompts/chat.md`.
+
 ---
 
 ## Páginas

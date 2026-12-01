@@ -176,6 +176,7 @@ def test_retry_assets_refuses_when_nothing_failed(web_client, monkeypatch, accep
         ("retry_assets", set()),
         ("run_all", {"harvest", "extract", "review", "connect", "garden"}),
         ("ask", {"ask"}),
+        ("chat", {"chat"}),
         ("article", {"article"}),
         ("summarize", {"summarize"}),
         ("catalog", set()),

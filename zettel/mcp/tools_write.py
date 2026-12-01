@@ -234,12 +234,20 @@ def _bound_sugerir(cfg):
 
 
 def _write_on(cfg) -> None:
+    from zettel.mcp.dispatch import person_confirmed
+
+    if person_confirmed.get():
+        return
     if not cfg.web.mcp_allow_write:
         raise ToolFailure("A escrita pelo MCP está desligada.")
 
 
 def _both_on(cfg) -> None:
+    from zettel.mcp.dispatch import person_confirmed
+
     _write_on(cfg)
+    if person_confirmed.get():
+        return
     if not cfg.web.mcp_allow_paid:
         raise ToolFailure("As tools pagas do MCP estão desligadas.")
 
