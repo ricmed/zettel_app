@@ -72,7 +72,7 @@ O mesmo processo serve um servidor MCP em `/mcp` ([ADR-073](adrs/generated/WEB/A
   ```
 
 - O transporte é stateless: um POST por chamada, sem guardar `Mcp-Session-Id`.
-- `web.mcp_allow_write` e `web.mcp_allow_paid` nascem desligados. Com os dois desligados o bot ainda não cadastra nem gasta. O `zettel doctor` relata token ausente ou curto, allowlist fora do loopback (o bearer precisa do TLS do proxy) e os dois interruptores.
+- `web.mcp_allow_write` e `web.mcp_allow_paid` têm default `false` no código (`WebConfig`), mas o `config/config.yaml` operacional deste repositório está com ambos ligados (`true`). Desligando qualquer um dos dois no `config.yaml`, o bot volta a ficar bloqueado para escrita ou tools pagas. O `zettel doctor` relata token ausente ou curto, allowlist fora do loopback (o bearer precisa do TLS do proxy) e o estado dos dois interruptores.
 - Corpo em chunks só neste caminho, até 1 MiB. O restante das rotas, inclusive o restore, fica como está.
 
 ## Tools de leitura

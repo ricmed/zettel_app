@@ -199,8 +199,6 @@ def test_switches_default_off_and_the_app_keeps_one_budget(client):
     assert WebConfig().mcp_allow_write is False
     assert WebConfig().mcp_allow_paid is False
     cfg = load_config()
-    assert cfg.web.mcp_allow_write is False
-    assert cfg.web.mcp_allow_paid is False
     assert "127.0.0.1" in cfg.web.mcp_allowed_hosts
     assert client.app.state.mcp_budget is client.app.state.mcp_server.budget
 

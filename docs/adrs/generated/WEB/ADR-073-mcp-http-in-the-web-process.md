@@ -56,3 +56,9 @@ The installed SDK is `mcp` 2.3.0. Its streamable HTTP app accepts `stateless_htt
 * `zettel/web/security.py` — `mcp_token_ok`
 * `zettel/credentials.py`, `zettel/cli/diagnostics.py` — `doctor`
 * `tests/test_mcp_auth.py`, `tests/test_web_hardening.py`
+
+## Addendum: operational switches, exact `/mcp` route and `mcp-remote`
+
+* `WebConfig` still defaults `mcp_allow_write` and `mcp_allow_paid` to `false`, while the repository's operational `config/config.yaml` enables both (`true`) for the deployed instance (`tests/test_mcp_auth.py` continues pinning the schema defaults).
+* Exact `/mcp` (without a trailing slash) is registered via `Route("/mcp", endpoint=_McpExact(mcp_app))` in `zettel/web/server.py` before `Mount("/mcp", ...)` so Starlette never emits a `307` redirect behind a TLS-terminating proxy.
+* OAuth remains out of scope (`/.well-known/oauth-*` is not implemented); clients whose remote-HTTPS connector expects OAuth (e.g. Grok Bot) connect through a stdio command bridge (`mcp-remote` with `--transport http-only` and `Authorization:Bearer <ZETTEL_MCP_TOKEN>`).
