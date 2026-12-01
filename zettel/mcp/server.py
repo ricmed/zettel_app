@@ -33,8 +33,10 @@ def build_mcp(cfg: AppConfig) -> MCPServer:
     )
     server.budget = McpBudget()  # type: ignore[attr-defined]
     from zettel.mcp.tools_read import register_read
+    from zettel.mcp.tools_write import register_write
 
     register_read(server, cfg)
+    register_write(server, cfg)
     return server
 
 

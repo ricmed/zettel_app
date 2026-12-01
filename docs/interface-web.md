@@ -84,6 +84,12 @@ Estas seis respondem na hora. Não abrem o Chroma, não chamam modelo e não peg
 
 Cada tool devolve Markdown e o mesmo conteúdo em `structuredContent`. `obter_nota` não aceita id de chunk; literatura é só `obter_literatura`.
 
+## Tools de cadastro
+
+`buscar_obra` é leitura de rede: um provedor só (`google` ou `open_library`) e os fatos do Wikidata. Não grava, funciona com os dois interruptores desligados, não aceita URL e a capa volta como `ol:` ou `gb:`. O texto do catálogo entra no mesmo bloco de dado.
+
+As outras exigem `web.mcp_allow_write`. Desligado, respondem desligado e não gravam. Ligado: `cadastrar_fonte`, `atualizar_fonte` (a versão velha pede para reler a ficha), `avaliar_fonte` (só os critérios com peso no perfil, na escala 1–5; o resto volta em `ignored`), `registrar_leitura`, `cadastrar_literatura` e `cadastrar_nota` com `usar_modelo` falso. `sugerir_ligacoes` escreve o arquivo e abre o índice, então exige os dois interruptores. Quem escreve pega `zettel.lock`. `BookEditError`, `BookConflict` e `ReadingNoteError` voltam como erro da tool.
+
 ---
 
 ## Páginas
