@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
@@ -862,3 +863,37 @@ def test_backup_and_restore_take_the_operation_lock(tmp_path: Path):
             assert "web" in result.output
     finally:
         held.release()
+
+
+def test_restore_skips_unwritable_env_unless_forced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    src = _layout(tmp_path / "src")
+    archive = tmp_path / "env.zettelbak"
+    db = StateDB(src.cfg.state_db_path)
+    try:
+        create_backup(src.cfg, db, archive, PHRASE, env_path=src.env_path)
+    finally:
+        db.close()
+
+    def deny_env(path: Path, *_args, **_kwargs) -> None:
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr("zettel.backup.archive._stream_restricted", deny_env)
+
+    dest_ok = tmp_path / "dest_ok"
+    _config_file(dest_ok)
+    cfg_ok = _cfg(dest_ok)
+    result = restore_backup(cfg_ok, archive, PHRASE, env_path=dest_ok / ".env", force_env=False)
+    assert result.env_written is False
+    assert result.env_kept is False
+    assert not (dest_ok / ".env").exists()
+    assert cfg_ok.state_db_path.is_file()
+    assert (cfg_ok.vault_path / "30_Permanent" / "nota.md").read_bytes() == NOTE
+
+    dest_forced = tmp_path / "dest_forced"
+    _config_file(dest_forced)
+    cfg_forced = _cfg(dest_forced)
+    with pytest.raises(BackupArchiveError, match="permissao de escrita"):
+        restore_backup(cfg_forced, archive, PHRASE, env_path=dest_forced / ".env", force_env=True)
+    assert not cfg_forced.state_db_path.exists()
