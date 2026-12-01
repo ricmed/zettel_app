@@ -24,11 +24,30 @@ fix_tree /app/data
 fix_tree /app/vault
 fix_tree /home/zettel/.cache
 
-# Um volume vazio em /app/config esconde o YAML que veio na imagem.
-# A cópia de fábrica fica fora desse caminho. Arquivo já presente permanece.
-defaults=/opt/zettel-defaults/config
-if [ -d "$defaults" ] && mkdir -p /app/config && [ -w /app/config ]; then
-    cp -an "$defaults"/. /app/config/
-fi
+# Um volume vazio em /app/config esconde o YAML da imagem. O diretório do
+# volume já existe, e cp -n não grava dentro de um destino que já existe.
+# Cada arquivo ausente é copiado; um config.yaml que já esteja lá permanece.
+seed_config() {
+    src=/opt/zettel-defaults/config
+    dest=/app/config
+    if [ ! -d "$src" ]; then
+        echo "zettel-entrypoint: falta a config de fábrica em $src" >&2
+        exit 1
+    fi
+    mkdir -p "$dest"
+    for item in "$src"/*; do
+        [ -e "$item" ] || continue
+        name=${item##*/}
+        if [ ! -e "$dest/$name" ]; then
+            cp -a "$item" "$dest/$name"
+        fi
+    done
+    if [ ! -f "$dest/config.yaml" ]; then
+        echo "zettel-entrypoint: $dest/config.yaml ausente; o volume de config não recebeu a cópia." >&2
+        exit 1
+    fi
+}
+
+seed_config
 
 exec gosu zettel "$@"
