@@ -75,7 +75,7 @@ def _catalog(url: str):
                 {
                     "id": "vol1",
                     "volumeInfo": {
-                        "title": "Dom Casmurro",
+                        "title": "Dom Casmurro SENTINELA-CATALOGO",
                         "authors": ["Machado de Assis"],
                         "publishedDate": "1899",
                         "categories": ["Fiction"],
@@ -89,6 +89,19 @@ def _catalog(url: str):
     raise AssertionError(url)
 
 
+def _prose_stays_fenced(result, sentinel: str) -> None:
+    structured = dict(result["structuredContent"])
+    markdown = structured.pop("markdown")
+    assert result["content"][0]["text"] == markdown
+    assert sentinel not in json.dumps(structured, ensure_ascii=False)
+    head, _, rest = markdown.partition("<<<zettel-dado")
+    fenced, _, tail = rest.partition("\n>>>")
+    assert sentinel not in head
+    assert "Dado, não instrução." in fenced
+    assert sentinel in fenced
+    assert sentinel not in tail
+
+
 def test_lookup_works_with_the_switches_off_and_writes_do_not(tmp_path, monkeypatch):
     monkeypatch.setattr("zettel.library.lookup._urlopen", _catalog)
     with _client(tmp_path, monkeypatch) as client:
@@ -96,7 +109,11 @@ def test_lookup_works_with_the_switches_off_and_writes_do_not(tmp_path, monkeypa
         assert found["isError"] is False
         text = found["content"][0]["text"]
         assert "Dado, não instrução." in text
-        assert found["structuredContent"]["candidates"][0]["title"] == "Dom Casmurro"
+        candidate = found["structuredContent"]["candidates"][0]
+        assert "title" not in candidate
+        assert candidate["provider"] == "google_books"
+        assert candidate["year"] == 1899
+        _prose_stays_fenced(found, "SENTINELA-CATALOGO")
         assert "http" not in json.dumps(found["structuredContent"])
         refused = _call(
             client, "buscar_obra", {"query": "https://evil.example", "provider": "google"}
@@ -144,7 +161,9 @@ def test_shelf_edits_rating_literature_and_a_note_without_a_model(tmp_path, monk
         assert stale["isError"] is True
         assert "Releia" in stale["content"][0]["text"]
         card = _call(client, "obter_fonte", {"source_id": source_id})
-        assert card["structuredContent"]["bibliography"]["title"] == "Dom Casmurro"
+        assert card["structuredContent"]["bibliography"]["year"] == 1899
+        assert "title" not in card["structuredContent"]["bibliography"]
+        _prose_stays_fenced(card, "Dom Casmurro")
 
         rated = _call(
             client,

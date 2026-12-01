@@ -59,6 +59,11 @@ def delimited(text: str, *, cap: int = TEXT_CAP) -> tuple[str, bool]:
 
 
 def answer(markdown: str, data: dict[str, Any]) -> CallToolResult:
+    """O Markdown leva a prosa no bloco. ``data`` é só campo de máquina.
+
+    A chave ``markdown`` repete esse texto. Tese, título e trecho não entram
+    em ``data``: o cliente que lê o JSON veria a cópia crua.
+    """
     return CallToolResult(
         content=[TextContent(type="text", text=markdown)],
         structured_content={"markdown": markdown, **data},

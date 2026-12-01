@@ -346,7 +346,7 @@ def _buscar(cfg, query: str, provider: str) -> tuple[str, dict[str, Any]]:
             notice = "O Wikidata não respondeu. O catálogo veio assim mesmo."
     candidates = [_candidate(item) for item in found]
     work = _facts(facts) if facts is not None else {}
-    block, _cut = delimited(_catalog_text(candidates, work))
+    block, _cut = delimited(_catalog_text(found, facts))
     lines = ["# Obras", ""]
     if notice:
         lines.append(notice)
@@ -358,40 +358,45 @@ def _candidate(item) -> dict[str, Any]:
     cover = item.cover_ref if str(item.cover_ref).startswith(("ol:", "gb:")) else ""
     return {
         "provider": item.provider,
-        "title": item.title,
-        "authors": list(item.authors),
         "isbn": item.isbn,
-        "publisher": item.publisher,
-        "place": item.place,
         "year": item.year,
         "pages": item.pages,
         "cover_ref": cover,
-        "categories": list(item.categories),
     }
 
 
 def _facts(facts) -> dict[str, Any]:
-    return {
-        "country": facts.country,
-        "original_language": facts.original_language,
-        "original_title": facts.original_title,
-        "year": facts.first_year,
-        "match": facts.match,
-    }
+    return {"year": facts.first_year, "match": facts.match}
 
 
-def _catalog_text(candidates: list[dict[str, Any]], work: dict[str, Any]) -> str:
+def _catalog_text(found, facts) -> str:
     rows = []
-    for item in candidates:
-        authors = ", ".join(item["authors"])
-        rows.append(f"{item['title']} — {authors} — {item['isbn']} — capa {item['cover_ref']}")
-    if work:
+    for item in found:
+        cover = item.cover_ref if str(item.cover_ref).startswith(("ol:", "gb:")) else ""
         rows.append(
-            "Obra: "
-            f"{work.get('original_title') or ''} "
-            f"({work.get('original_language') or ''}, {work.get('country') or ''})"
+            "\n".join(
+                [
+                    f"Título: {item.title}",
+                    f"Autores: {', '.join(item.authors)}",
+                    f"Editora: {item.publisher}",
+                    f"Local: {item.place}",
+                    f"Categorias: {', '.join(item.categories)}",
+                    f"ISBN: {item.isbn}",
+                    f"Capa: {cover}",
+                ]
+            )
         )
-    return "\n".join(rows)
+    if facts is not None:
+        rows.append(
+            "\n".join(
+                [
+                    f"Título original: {facts.original_title or ''}",
+                    f"Língua: {facts.original_language or ''}",
+                    f"País: {facts.country or ''}",
+                ]
+            )
+        )
+    return "\n\n".join(rows)
 
 
 def _cadastrar(cfg, **fields) -> tuple[str, dict[str, Any]]:

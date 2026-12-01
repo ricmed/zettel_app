@@ -14,7 +14,6 @@ from zettel.mcp.dispatch import (
     HITS_DEFAULT,
     HITS_MAX,
     SNIPPET_CAP,
-    TEXT_CAP,
     ToolFailure,
     answer,
     delimited,
@@ -282,22 +281,36 @@ def _fonte(cfg, source_id: str) -> tuple[str, dict[str, Any]]:
     finally:
         db.close()
     rating = rate(schema, book.meta)
-    summary, summary_cut = delimited(bf.section_text(book.body, bf.SUMMARY_HEADING))
-    impressions, impressions_cut = delimited(bf.section_text(book.body, bf.IMPRESSIONS_HEADING))
+    chapter_lines = [
+        f"- {chapter['chapter_id']} {chapter['locator']} — {chapter['title']}"
+        for chapter in chapters
+    ]
+    prose, cut = delimited(
+        "\n".join(
+            [
+                f"Título: {book.title}",
+                f"Autores: {', '.join(book.authors)}",
+                f"Editora: {book.meta.get('publisher') or ''}",
+                f"Local: {book.meta.get('place') or ''}",
+                f"Referência: {row.get('abnt_reference') or ''}",
+                "Capítulos:",
+                "\n".join(chapter_lines) or "—",
+                "Resumo:",
+                bf.section_text(book.body, bf.SUMMARY_HEADING),
+                "Impressões:",
+                bf.section_text(book.body, bf.IMPRESSIONS_HEADING),
+            ]
+        )
+    )
     data = {
         "source_id": book.source_id,
         "version": book.version,
         "code": book.code,
         "bibliography": {
-            "title": book.title,
-            "authors": book.authors,
             "year": book.meta.get("year"),
             "isbn": book.meta.get("isbn") or "",
             "doi": book.meta.get("doi") or "",
-            "publisher": book.meta.get("publisher") or "",
-            "place": book.meta.get("place") or "",
             "document_type": book.meta.get("document_type") or "",
-            "abnt_reference": row.get("abnt_reference") or "",
         },
         "genres": book.genres,
         "nature": effective_nature(book.meta, schema),
@@ -315,16 +328,12 @@ def _fonte(cfg, source_id: str) -> tuple[str, dict[str, Any]]:
         },
         "readings": [{"start": item.start, "end": item.end} for item in book.readings],
         "chapters": [
-            {
-                "chapter_id": chapter["chapter_id"],
-                "title": chapter["title"],
-                "locator": chapter["locator"],
-            }
+            {"chapter_id": chapter["chapter_id"], "locator": chapter["locator"]}
             for chapter in chapters
         ],
         "lit_count": lit_count,
         "ztl_count": ztl_count,
-        "truncated": summary_cut or impressions_cut,
+        "truncated": cut,
     }
     markdown = "\n".join(
         [
@@ -334,11 +343,7 @@ def _fonte(cfg, source_id: str) -> tuple[str, dict[str, Any]]:
             f"Status: {book.status} · Formato: {book.format}",
             f"LIT: {lit_count} · ZTL: {ztl_count}",
             "",
-            "## Resumo",
-            summary,
-            "",
-            "## Impressões",
-            impressions,
+            prose,
         ]
     )
     return markdown, data
@@ -374,15 +379,11 @@ def _nota(cfg, note_id: str) -> tuple[str, dict[str, Any]]:
         )
     )
     page = front.get("page")
-    thesis_cut = len(sections["thesis"]) > TEXT_CAP
-    definition_cut = len(sections["definition"]) > TEXT_CAP
     data = {
         "note_id": note_id,
         "source_id": row.get("source_id") or "",
         "page": page,
-        "thesis": sections["thesis"][:TEXT_CAP],
-        "definition": sections["definition"][:TEXT_CAP],
-        "truncated": cut or thesis_cut or definition_cut,
+        "truncated": cut,
     }
     page_label = page if page is not None else "—"
     markdown = "\n".join(
@@ -429,16 +430,27 @@ def _literatura(cfg, chunk_id: str) -> tuple[str, dict[str, Any]]:
         extra = h2_section(body, "Conceitos-chave")
         if extra:
             concepts.append({"thesis": extra[:SNIPPET_CAP], "definition": ""})
-    block, cut = delimited(f"Trecho:\n{row.get('text') or ''}\n\nResumo:\n{resumo}")
+    concept_lines = [
+        f"- {item['thesis']}" + (f" — {item['definition']}" if item["definition"] else "")
+        for item in concepts
+    ]
+    block, cut = delimited(
+        "\n".join(
+            [
+                f"Trecho:\n{row.get('text') or ''}",
+                f"Resumo:\n{resumo}",
+                "Conceitos:",
+                "\n".join(concept_lines) or "—",
+            ]
+        )
+    )
     page = row.get("page_in_book")
     data = {
         "chunk_id": chunk_id,
         "source_id": row.get("source_id") or "",
         "page": page,
-        "concepts": concepts,
         "truncated": cut,
     }
-    concept_lines = "\n".join(f"- {item['thesis']}" for item in concepts) or "—"
     page_label = page if page is not None else "—"
     markdown = "\n".join(
         [
@@ -447,9 +459,6 @@ def _literatura(cfg, chunk_id: str) -> tuple[str, dict[str, Any]]:
             f"Página: {page_label}",
             "",
             block,
-            "",
-            "## Conceitos",
-            concept_lines,
         ]
     )
     return markdown, data
@@ -485,25 +494,26 @@ def _estante(cfg, **filters) -> tuple[str, dict[str, Any]]:
         )
     finally:
         db.close()
+    shown = rows[:limit]
     items = [
         {
             "source_id": row["source_id"],
-            "title": row["title"],
-            "authors": _json_list(row.get("authors_json")),
             "status": row["status"],
             "format": row["format"],
             "nature": row["nature"],
             "score": row["score"],
             "code": row["code"],
         }
-        for row in rows[:limit]
+        for row in shown
     ]
-    lines = [f"# Estante ({len(rows)})", ""]
-    for item in items:
-        lines.append(f"- `{item['source_id']}` {item['code']} — {item['title']}")
+    shelf_lines = []
+    for row in shown:
+        authors = ", ".join(_json_list(row.get("authors_json")))
+        shelf_lines.append(f"- `{row['source_id']}` {row['code']} — {row['title']} — {authors}")
+    block, cut = delimited("\n".join(shelf_lines))
     return (
-        "\n".join(lines),
-        {"total": len(rows), "items": items, "truncated": len(rows) > limit},
+        f"# Estante ({len(rows)})\n\n{block}",
+        {"total": len(rows), "items": items, "truncated": len(rows) > limit or cut},
     )
 
 
@@ -521,25 +531,26 @@ def _busca(cfg, query: str, limit: int = HITS_DEFAULT) -> tuple[str, dict[str, A
     finally:
         db.close()
     items = []
+    blocks = []
     for hit in hits:
         row = notes.get(hit["note_id"])
         if row is None:
             continue
-        thesis = note_sections(row.get("title") or "", row.get("body") or "")["thesis"]
-        snippet, cut = delimited(thesis, cap=SNIPPET_CAP)
+        title = row.get("title") or ""
+        thesis = note_sections(title, row.get("body") or "")["thesis"]
+        snippet, cut = delimited(f"Título: {title}\nTese: {thesis}", cap=SNIPPET_CAP)
         items.append(
             {
                 "note_id": hit["note_id"],
-                "title": row.get("title") or "",
                 "source_id": row.get("source_id") or "",
                 "rank": hit["rank"],
-                "snippet": snippet,
                 "truncated": cut,
             }
         )
+        blocks.append(snippet)
     lines = [f"# Notas ({len(items)})", ""]
-    for item in items:
-        lines.extend([f"## `{item['note_id']}`", item["snippet"], ""])
+    for item, snippet in zip(items, blocks, strict=True):
+        lines.extend([f"## `{item['note_id']}`", snippet, ""])
     text = "\n".join(lines).rstrip()
     return text + ("\n" if text else ""), {"items": items}
 

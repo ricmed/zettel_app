@@ -82,7 +82,7 @@ Estas seis respondem na hora. Não abrem o Chroma, não chamam modelo e não peg
 | `listar_estante` | Os mesmos filtros da estante (status, gênero, natureza, formato, país, modo, ano, nota mínima, texto, favorito, tipo, ordem) | — |
 | `buscar_notas` | Busca lexical FTS das notas permanentes | — |
 
-Cada tool devolve Markdown e o mesmo conteúdo em `structuredContent`. `obter_nota` não aceita id de chunk; literatura é só `obter_literatura`.
+Cada tool devolve Markdown e campos de máquina em `structuredContent`: identificador, versão, página, contagem, nota e status. A prosa do acervo e do catálogo fica na chave `markdown`, dentro de `<<<zettel-dado`. `obter_nota` não aceita id de chunk; literatura é só `obter_literatura`.
 
 ## Tools de cadastro
 
