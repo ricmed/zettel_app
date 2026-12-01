@@ -114,6 +114,7 @@ LLM_PHASES: tuple[str, ...] = (
     "connect",
     "garden",
     "ask",
+    "chat",
     "article",
     "images",
     "summarize",
@@ -191,6 +192,7 @@ class LLMConfig(BaseModel):
     connect: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     garden: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     ask: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
+    chat: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     article: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     images: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
     summarize: LLMPhaseConfig = Field(default_factory=LLMPhaseConfig)
@@ -602,6 +604,19 @@ class CatalogConfig(BaseModel):
     max_chapters_per_source: int = 8
 
 
+# Hosts aceitos no header Host de /mcp. O par sem porta e com ":*" cobre o
+# TestClient (Host sem porta) e o proxy (Host com porta). Fora desta lista o
+# SDK responde 421. X-Forwarded-Host nao entra.
+DEFAULT_MCP_ALLOWED_HOSTS: tuple[str, ...] = (
+    "127.0.0.1",
+    "127.0.0.1:*",
+    "localhost",
+    "localhost:*",
+    "[::1]",
+    "[::1]:*",
+)
+
+
 class WebConfig(BaseModel):
     """Interface web. Catalogo: config.yaml -> web."""
 
@@ -613,6 +628,14 @@ class WebConfig(BaseModel):
     # Um artigo pausado numa revisao ha mais que isto e liberado (grafo e conexao
     # SQLite) e marcado interrupted (#317). 0 nunca expira.
     article_pause_ttl_hours: float = Field(default=24, ge=0)
+    # Allowlist do header Host em /mcp. O padrao e loopback. Na VPS, o dominio
+    # que o proxy ja encaminha entra aqui (ADR-073).
+    mcp_allowed_hosts: list[str] = Field(default_factory=lambda: list(DEFAULT_MCP_ALLOWED_HOSTS))
+    # Cadastro, avaliacao, leitura e nota sem modelo, para o bot. O chat da UI
+    # nao olha este interruptor: quem esta logado confirma na tela.
+    mcp_allow_write: bool = False
+    # Catalogo, busca semantica, pergunta, artigo e nota com modelo, para o bot.
+    mcp_allow_paid: bool = False
 
 
 class ObsidianConfig(BaseModel):

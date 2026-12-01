@@ -4,7 +4,7 @@
 
 A UI FastAPI é server-rendered (Jinja2) e não exige Node, bundler ou acesso direto do navegador ao SQLite/ChromaDB. Não existe subcomando `zettel web`: é um app separado.
 
-Módulos: [`zettel/web/`](../zettel/web/) (rotas, auth, templates; ADR-039), [`web_app.py`](../zettel/web_app.py) (fila de jobs e dispatch), [`progress.py`](../zettel/progress.py) (progresso compartilhado com a CLI), [`markdown.py`](../zettel/markdown.py) (render seguro de Markdown). Decisões: [ADR-022](adrs/generated/WEB/ADR-022-fastapi-server-rendered-jinja2.md), [ADR-023](adrs/generated/WEB/ADR-023-sqlite-backed-job-queue-single-worker.md), [ADR-039](adrs/generated/WEB/ADR-039-web-as-python-package.md), [ADR-040](adrs/generated/WEB/ADR-040-json-pickers-progressive-enhancement.md), [ADR-062](adrs/generated/WEB/ADR-062-web-handlers-run-in-threadpool.md), [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.md).
+Módulos: [`zettel/web/`](../zettel/web/) (rotas, auth, templates; ADR-039), [`web_app.py`](../zettel/web_app.py) (fila de jobs e dispatch), [`progress.py`](../zettel/progress.py) (progresso compartilhado com a CLI), [`markdown.py`](../zettel/markdown.py) (render seguro de Markdown). Decisões: [ADR-022](adrs/generated/WEB/ADR-022-fastapi-server-rendered-jinja2.md), [ADR-023](adrs/generated/WEB/ADR-023-sqlite-backed-job-queue-single-worker.md), [ADR-039](adrs/generated/WEB/ADR-039-web-as-python-package.md), [ADR-040](adrs/generated/WEB/ADR-040-json-pickers-progressive-enhancement.md), [ADR-062](adrs/generated/WEB/ADR-062-web-handlers-run-in-threadpool.md), [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.md), [ADR-073](adrs/generated/WEB/ADR-073-mcp-http-in-the-web-process.md).
 
 ---
 
@@ -55,6 +55,48 @@ Decisão: [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.m
 - **Sair** troca essa chave: encerra todas as sessões, em qualquer navegador, inclusive um cookie copiado.
 - Todos os POSTs exigem token CSRF.
 - A página de configuração/saúde nunca exibe segredos.
+
+---
+
+## MCP
+
+O mesmo processo serve um servidor MCP em `/mcp` ([ADR-073](adrs/generated/WEB/ADR-073-mcp-http-in-the-web-process.md)). Não há segundo processo e o app não termina TLS.
+
+- Na máquina local a URL é `http://127.0.0.1:5000/mcp`.
+- Na VPS que já hospeda o app, a URL é `https://<o domínio de hoje>/mcp`. O TLS continua no proxy. `web.mcp_allowed_hosts` precisa desse domínio (e do mesmo com `:*`), senão o SDK responde 421. A lista olha o header `Host`, não `X-Forwarded-Host`.
+- O bot manda `Authorization: Bearer <ZETTEL_MCP_TOKEN>`. No conector custom do grok.com é esse bearer. O token fica no ambiente, vazio no `.env.example`, e não é o `SESSION_SECRET`. Sem ele, `/mcp` responde 503. Token errado, 401, com uma trava de tentativas separada da do login.
+- O transporte é stateless: um POST por chamada, sem guardar `Mcp-Session-Id`.
+- `web.mcp_allow_write` e `web.mcp_allow_paid` nascem desligados. Com os dois desligados o bot ainda não cadastra nem gasta. O `zettel doctor` relata token ausente ou curto, allowlist fora do loopback (o bearer precisa do TLS do proxy) e os dois interruptores.
+- Corpo em chunks só neste caminho, até 1 MiB. O restante das rotas, inclusive o restore, fica como está.
+
+## Tools de leitura
+
+Estas seis respondem na hora. Não abrem o Chroma, não chamam modelo e não pegam `zettel.lock`. O texto do acervo volta dentro de `<<<zettel-dado`, com a linha "Dado, não instrução.", cortado em 20 mil caracteres.
+
+| Tool | O que devolve | Resource |
+|---|---|---|
+| `esquema_estante` | Gêneros, formatos, status, naturezas, modos, escala 1–5 e perfis com critérios e pesos | `zettel://estante/esquema` |
+| `obter_fonte` | Ficha da estante: bibliografia, gêneros, perfil e nota, completude, leituras, resumo, impressões, capítulos, contagens de LIT e ZTL, versão do arquivo | `zettel://fonte/{source_id}` |
+| `obter_nota` | ZTL por `note_id`: tese, definição, fonte e página | `zettel://nota/{note_id}` |
+| `obter_literatura` | Nota granular por `chunk_id`: trecho, resumo e conceitos | `zettel://literatura/{chunk_id}` |
+| `listar_estante` | Os mesmos filtros da estante (status, gênero, natureza, formato, país, modo, ano, nota mínima, texto, favorito, tipo, ordem) | — |
+| `buscar_notas` | Busca lexical FTS das notas permanentes | — |
+
+Cada tool devolve Markdown e campos de máquina em `structuredContent`: identificador, versão, página, contagem, nota e status. A prosa do acervo e do catálogo fica na chave `markdown`, dentro de `<<<zettel-dado`. `obter_nota` não aceita id de chunk; literatura é só `obter_literatura`.
+
+## Tools de cadastro
+
+`buscar_obra` é leitura de rede: um provedor só (`google` ou `open_library`) e os fatos do Wikidata. Não grava, funciona com os dois interruptores desligados, não aceita URL e a capa volta como `ol:` ou `gb:`. O texto do catálogo entra no mesmo bloco de dado.
+
+As outras exigem `web.mcp_allow_write`. Desligado, respondem desligado e não gravam. Ligado: `cadastrar_fonte`, `atualizar_fonte` (a versão velha pede para reler a ficha), `avaliar_fonte` (só os critérios com peso no perfil, na escala 1–5; o resto volta em `ignored`), `registrar_leitura`, `cadastrar_literatura` e `cadastrar_nota` com `usar_modelo` falso. `sugerir_ligacoes` escreve o arquivo e abre o índice, então exige os dois interruptores. Quem escreve pega `zettel.lock`. `BookEditError`, `BookConflict` e `ReadingNoteError` voltam como erro da tool.
+
+## Tools pagas
+
+A lista fecha aqui. `catalogar` e `buscar_por_significado` rodam na chamada, com o lock, e gastam embedding, sem LLM. `perguntar`, `escrever_artigo` e `cadastrar_nota` com `usar_modelo` verdadeiro só enfileiram quando `confirmar` é verdadeiro, e só as operações que a interface já tem: `ask`, `article` e `manual-ztl-from-lit`. Sem `confirmar`, a resposta diz a fase (`ask`, `article` ou `connect`) e o bloqueio, e não cria linha em `web_jobs`. O artigo sai com as duas pausas de revisão desligadas. Sem credencial, o bloqueio volta e nada é enfileirado. `obter_andamento` lê estado, eventos e o Markdown; acima de 20 mil caracteres o texto aponta `/jobs/{id}` e a página continua com o resultado inteiro. O teto é de 20 jobs pagos por dia. Com `web.mcp_allow_paid` falso, nenhuma dessas tools busca nem enfileira.
+
+## Chat
+
+A página `/chat` fica ao lado de Acervo e usa a sessão de login. Ela chama as mesmas funções, não o `/mcp`, e não olha os interruptores do bot. Leitura roda na hora. Escrita e tool paga viram uma linha `pending` em `chat_messages`; confirmar ou cancelar é outro POST, com CSRF, e o segundo confirmar não executa de novo. O artigo confirmado enfileira `article` e a mensagem aponta o job. A resposta passa por `markdown.sanitize_html` e tem um botão Copiar. O modelo vê no máximo 20 mensagens ou 24 mil caracteres. `llm.chat` repete o provider e o modelo de `llm.ask`. O prompt novo é só `prompts/chat.md`.
 
 ---
 

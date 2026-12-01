@@ -36,6 +36,7 @@ from zettel.web import review  # /review
 from zettel.web import notes  # /notes (listing)
 from zettel.web import manual  # /notes/new
 from zettel.web import studio  # /studio
+from zettel.web import chat  # /chat
 from zettel.web import pickers  # /api/pickers/*
 from zettel.web import jobs  # /runs, /jobs, /api/jobs
 from zettel.web import settings  # /settings
@@ -55,6 +56,7 @@ ROUTE_MODULES = (
     notes,
     manual,
     studio,
+    chat,
     pickers,
     jobs,
     settings,

@@ -42,8 +42,8 @@ from zettel.schemas import (
 ROOT = Path(__file__).resolve().parents[1]
 PROMPTS_DIR = ROOT / "prompts"
 
-# Fragment injected into the section prompts via {anti_ai}: never loaded on its own.
-NO_SPLIT = {"article_anti_ai.md"}
+# article_anti_ai is injected via {anti_ai}. chat.md is read whole: the history is the user turn.
+NO_SPLIT = {"article_anti_ai.md", "chat.md"}
 
 PLACEHOLDER_RE = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
 

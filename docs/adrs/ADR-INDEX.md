@@ -1,7 +1,7 @@
-# zettel_app ADR Index (71 Decisions)
+# zettel_app ADR Index (72 Decisions)
 
-**Last Updated**: 2026-11-21  
-**Status**: Complete — 71 formal ADRs (001–072; 044 unused) across 13 modules
+**Last Updated**: 2026-11-30  
+**Status**: Complete — 72 formal ADRs (001–073; 044 unused) across 13 modules
 
 ---
 
@@ -16,7 +16,7 @@
 | **REVIEW** | 4 | [016–018, 045](#review-approval-gate) |
 | **CONNECT** | 1 | [053](#connect-permanent-notes) |
 | **GARDEN** | 5 | [019–021, 060–061](#garden-moc-generation) |
-| **WEB** | 11 | [022–023, 039–040, 056, 062–063, 067–068, 070–071](#web-ui--job-queue) |
+| **WEB** | 12 | [022–023, 039–040, 056, 062–063, 067–068, 070–071, 073](#web-ui--job-queue) |
 | **LLM** | 5 | [024–025, 048, 055, 059](#llm-provider--caching) |
 | **CLI** | 4 | [026, 032, 035, 037](#cli-orchestration) |
 | **QA-WRITING** | 4 | [028–029, 038, 051](#qa-writing--article-pipeline) |
@@ -538,6 +538,15 @@
 
 ---
 
+### ADR-073: MCP HTTP in the Web Process
+
+- **Status**: Accepted
+- **Date**: 2026-11-30
+- **Summary**: `/mcp` is mounted in the existing FastAPI app. The bearer is `ZETTEL_MCP_TOKEN`, compared and nothing else (not `SESSION_SECRET`). The installed SDK's stateless streamable HTTP is what is mounted: one POST per call, no `Mcp-Session-Id`. Host allowlist reads the `Host` header. Write and paid tools for the bot default off. The UI chat confirms a write or a spend on a `pending` row. Vault text comes back delimited as data.
+- **Link**: [`ADR-073-mcp-http-in-the-web-process.md`](./generated/WEB/ADR-073-mcp-http-in-the-web-process.md)
+
+---
+
 ## LLM — Provider & Caching
 
 ### ADR-024: Pluggable Multi-Provider LLM Strategy
@@ -700,8 +709,8 @@
 
 | Category | Count |
 |----------|-------|
-| **Total ADRs** | 71 |
-| **Accepted** | 70 |
+| **Total ADRs** | 72 |
+| **Accepted** | 71 |
 | **Needs Input** | 0 |
 | **Modules Covered** | 13 |
 

@@ -32,6 +32,7 @@ _PHASES = {
     # harvest (bibliography), extract, review (dedupe), connect, garden.
     "run_all": ("harvest", "extract", "review", "connect", "garden"),
     "ask": ("ask",),
+    "chat": ("chat",),
     "article": ("article",),
     "summarize": ("summarize",),
 }

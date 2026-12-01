@@ -467,6 +467,25 @@ CREATE TABLE IF NOT EXISTS app_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Uma instância, uma pessoa. O cartão de confirmação é uma linha pending.
+CREATE TABLE IF NOT EXISTS chat_threads (
+    thread_id   TEXT PRIMARY KEY,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    message_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id       TEXT NOT NULL,
+    role            TEXT NOT NULL,
+    body            TEXT NOT NULL DEFAULT '',
+    tool_name       TEXT,
+    arguments_json  TEXT,
+    status          TEXT NOT NULL DEFAULT 'done',
+    created_at      TEXT NOT NULL,
+    FOREIGN KEY (thread_id) REFERENCES chat_threads(thread_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, message_id);
 """
 
 # Added to an existing database on open. Declarations match SCHEMA_SQL.

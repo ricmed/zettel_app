@@ -197,6 +197,8 @@ unmeasured:
     reason: O replay offline (evals/configs/current-ask.yaml) mede a recuperação, não o texto da resposta.
   - paths: [prompts/chapter_summary.md, prompts/source_summary.md]
     reason: Resumos são artefatos de roteamento; sem gold set.
+  - paths: [prompts/chat.md]
+    reason: Só despacha tools; pergunta e artigo continuam nas medições que já têm.
   - paths: [prompts/bibliographic_metadata.md]
     reason: Todo campo do modelo passa pela revisão bibliográfica do harvest.
   - paths: [prompts/image_description.md]

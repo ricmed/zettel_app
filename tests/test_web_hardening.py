@@ -9,7 +9,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from zettel.web import create_app
-from zettel.web.hardening import MAX_BODY_BYTES, RESTORE_BODY_BYTES, RESTORE_UPLOAD_PATH, BodyLimit
+from zettel.web.hardening import (
+    MAX_BODY_BYTES,
+    MCP_BODY_BYTES,
+    RESTORE_BODY_BYTES,
+    RESTORE_UPLOAD_PATH,
+    BodyLimit,
+)
 
 _TEMPLATES = Path(__file__).resolve().parent.parent / "zettel" / "templates"
 
@@ -110,6 +116,58 @@ def test_restore_upload_is_the_only_route_above_26_mb():
     huge = {"content-length": str(RESTORE_BODY_BYTES + 1)}
     assert _call(limited, huge, path=RESTORE_UPLOAD_PATH) == (413, 0)
     assert _call(limited, {"transfer-encoding": "chunked"}, path=RESTORE_UPLOAD_PATH)[0] == 411
+    assert _call(limited, {"content-length": str(MCP_BODY_BYTES + 1)}, path="/mcp") == (413, 0)
+    assert _call(limited, {"content-length": str(2 * 1024 * 1024)}, path="/mcp/") == (413, 0)
+
+
+def test_only_mcp_counts_a_chunked_body_and_stops_at_one_mebibyte():
+    """A chunked POST is 411 everywhere except /mcp, which replays up to 1 MiB."""
+    seen: dict[str, bytes] = {}
+
+    async def app(scope, receive, send):
+        message = await receive()
+        seen["body"] = message.get("body", b"")
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    limited = BodyLimit(app)
+    small = b"nota"
+    assert _chunks(limited, [small]) == 200
+    assert seen["body"] == small
+    assert _chunks(limited, [b"a" * (MCP_BODY_BYTES + 1)]) == 413
+    assert _chunks(limited, [b"a" * 10, b"b" * 10]) == 200
+    assert seen["body"] == b"a" * 10 + b"b" * 10
+    assert _chunks(limited, [b"a" * 10], path="/documents/upload") == 411
+
+
+def _chunks(app, chunks: list[bytes], path: str = "/mcp") -> int:
+    index = {"i": 0}
+
+    async def receive():
+        i = index["i"]
+        index["i"] += 1
+        if i < len(chunks):
+            return {
+                "type": "http.request",
+                "body": chunks[i],
+                "more_body": i < len(chunks) - 1,
+            }
+        return {"type": "http.disconnect"}
+
+    sent: dict[str, int] = {}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            sent["status"] = message["status"]
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": path,
+        "headers": [(b"transfer-encoding", b"chunked")],
+    }
+    asyncio.run(app(scope, receive, send))
+    return sent["status"]
 
 
 def test_upload_over_the_limit_never_reaches_the_inbox(client, tmp_path):

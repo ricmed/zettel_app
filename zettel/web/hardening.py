@@ -19,6 +19,10 @@ MAX_BODY_BYTES = 26 * 1024 * 1024
 RESTORE_UPLOAD_PATH = "/backup/restaurar"
 RESTORE_BODY_BYTES = 10 * 1024**3
 
+# Streamable HTTP may send a chunked POST. Only ``/mcp`` is counted, up to 1 MiB.
+# Every other route still refuses a body without Content-Length (411).
+MCP_BODY_BYTES = 1 * 1024 * 1024
+
 # No 'unsafe-inline': every script is a file under /static and no template
 # carries an event handler or a style attribute (tests/test_web_hardening.py).
 # frame-ancestors replaces X-Frame-Options.
@@ -54,11 +58,18 @@ class SecurityHeaders:
         await self.app(scope, receive, send_with_headers)
 
 
+def is_mcp_path(path: str) -> bool:
+    """``/mcp`` and everything mounted under it. ``/mcp-outro`` is not."""
+    return path == "/mcp" or path.startswith("/mcp/")
+
+
 class BodyLimit:
     """Refuse a body over ``MAX_BODY_BYTES`` by its Content-Length, unread.
 
     A chunked body has no length to check up front, and no browser sends one
     for a form, so it is refused (411) rather than counted while parsed.
+    ``POST /mcp`` is the exception: the streamable HTTP transport may omit
+    Content-Length, and that path counts bytes up to ``MCP_BODY_BYTES``.
     """
 
     def __init__(self, app: Any, limit: int = MAX_BODY_BYTES):
@@ -70,18 +81,62 @@ class BodyLimit:
             await self.app(scope, receive, send)
             return
         headers = dict(scope.get("headers") or [])
-        if b"transfer-encoding" in headers:
+        path = scope.get("path") or ""
+        chunked = b"transfer-encoding" in headers
+        mcp = scope.get("method") == "POST" and is_mcp_path(path)
+        if chunked and not mcp:
             await _plain(send, 411, "Envie o corpo com Content-Length.")
             return
-        limit = self.limit
-        if scope.get("method") == "POST" and scope.get("path") == RESTORE_UPLOAD_PATH:
-            limit = RESTORE_BODY_BYTES
+        limit = _limit_for(self.limit, scope.get("method"), path)
+        if chunked:
+            await _counted(self.app, scope, receive, send, limit)
+            return
         length = headers.get(b"content-length", b"0")
         if not length.isdigit() or int(length) > limit:
-            mb = limit // (1024 * 1024)
-            await _plain(send, 413, f"Requisição acima de {mb} MB.")
+            await _plain(send, 413, _too_large(limit))
             return
         await self.app(scope, receive, send)
+
+
+def _limit_for(default: int, method: str | None, path: str) -> int:
+    if is_mcp_path(path):
+        return MCP_BODY_BYTES
+    if method == "POST" and path == RESTORE_UPLOAD_PATH:
+        return RESTORE_BODY_BYTES
+    return default
+
+
+def _too_large(limit: int) -> str:
+    return f"Requisição acima de {limit // (1024 * 1024)} MB."
+
+
+async def _counted(app, scope, receive, send, limit: int) -> None:
+    """Read a chunked body, stop at ``limit``, and replay one message."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            break
+        body = message.get("body") or b""
+        total += len(body)
+        if total > limit:
+            await _plain(send, 413, _too_large(limit))
+            return
+        chunks.append(body)
+        if not message.get("more_body", False):
+            break
+    payload = b"".join(chunks)
+    sent = False
+
+    async def replay():
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    await app(scope, replay, send)
 
 
 async def _plain(send, status: int, text: str) -> None:

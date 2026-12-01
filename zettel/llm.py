@@ -896,6 +896,7 @@ REQUIRED_PROMPTS: tuple[str, ...] = (
     "ptbr_guard.md",
     "image_description.md",
     "ask.md",
+    "chat.md",
     "bibliographic_metadata.md",
     "article_outline.md",
     "article_section_blog.md",

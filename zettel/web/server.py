@@ -31,8 +31,17 @@ async def lifespan(app: FastAPI):
     )
     app.state.service = service
     service.start()
-    yield
-    service.stop()
+    mcp = getattr(app.state, "mcp_server", None)
+    try:
+        if mcp is None:
+            yield
+        else:
+            # O lifespan do sub-app montado nao roda. A sessao do streamable HTTP
+            # tem de entrar aqui (ADR-073).
+            async with mcp.session_manager.run():
+                yield
+    finally:
+        service.stop()
 
 
 def create_app(config_path: str | Path | None = None, routers=None) -> FastAPI:
@@ -51,9 +60,25 @@ def create_app(config_path: str | Path | None = None, routers=None) -> FastAPI:
     from zettel.web.hardening import BodyLimit, SecurityHeaders
 
     errors.install(application)
+    _mount_mcp(application, config_path)
 
-    # The last added runs first: the body limit answers before anything reads,
-    # and its 413 still gets the headers.
+    # Outermost last: security headers, then the body limit, then the bearer
+    # on /mcp, then the app. A 413 and a 401 still carry the headers.
+    from zettel.mcp.auth import McpAuth
+
+    application.add_middleware(McpAuth)
     application.add_middleware(BodyLimit)
     application.add_middleware(SecurityHeaders)
     return application
+
+
+def _mount_mcp(application: FastAPI, config_path: str | Path | None) -> None:
+    """Build /mcp from the config this app will serve. Import stays local."""
+    from zettel.config import load_config
+    from zettel.mcp.server import build_mcp, http_app
+
+    cfg = load_config(config_path)
+    server = build_mcp(cfg, application)
+    application.state.mcp_server = server
+    application.state.mcp_budget = server.budget
+    application.mount("/mcp", http_app(server, cfg))
