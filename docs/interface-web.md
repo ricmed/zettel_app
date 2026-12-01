@@ -90,6 +90,10 @@ Cada tool devolve Markdown e o mesmo conteúdo em `structuredContent`. `obter_no
 
 As outras exigem `web.mcp_allow_write`. Desligado, respondem desligado e não gravam. Ligado: `cadastrar_fonte`, `atualizar_fonte` (a versão velha pede para reler a ficha), `avaliar_fonte` (só os critérios com peso no perfil, na escala 1–5; o resto volta em `ignored`), `registrar_leitura`, `cadastrar_literatura` e `cadastrar_nota` com `usar_modelo` falso. `sugerir_ligacoes` escreve o arquivo e abre o índice, então exige os dois interruptores. Quem escreve pega `zettel.lock`. `BookEditError`, `BookConflict` e `ReadingNoteError` voltam como erro da tool.
 
+## Tools pagas
+
+A lista fecha aqui. `catalogar` e `buscar_por_significado` rodam na chamada, com o lock, e gastam embedding, sem LLM. `perguntar`, `escrever_artigo` e `cadastrar_nota` com `usar_modelo` verdadeiro só enfileiram quando `confirmar` é verdadeiro, e só as operações que a interface já tem: `ask`, `article` e `manual-ztl-from-lit`. Sem `confirmar`, a resposta diz a fase (`ask`, `article` ou `connect`) e o bloqueio, e não cria linha em `web_jobs`. O artigo sai com as duas pausas de revisão desligadas. Sem credencial, o bloqueio volta e nada é enfileirado. `obter_andamento` lê estado, eventos e o Markdown; acima de 20 mil caracteres o texto aponta `/jobs/{id}` e a página continua com o resultado inteiro. O teto é de 20 jobs pagos por dia. Com `web.mcp_allow_paid` falso, nenhuma dessas tools busca nem enfileira.
+
 ---
 
 ## Páginas

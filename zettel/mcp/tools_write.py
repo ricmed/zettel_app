@@ -19,7 +19,7 @@ _PROVIDERS = {
 }
 
 
-def register_write(server: MCPServer, cfg: Any) -> None:
+def register_write(server: MCPServer, cfg: Any, application: Any = None) -> None:
     """As tools de cadastro. O cfg é o da subida do processo."""
     specs = (
         (
@@ -63,8 +63,11 @@ def register_write(server: MCPServer, cfg: Any) -> None:
         ),
         (
             "cadastrar_nota",
-            "Com usar_modelo falso, escreve o scaffold da ZTL e sincroniza, sem LLM.",
-            _bound_nota(cfg),
+            (
+                "Com usar_modelo falso, escreve o scaffold da ZTL e sincroniza, sem LLM. "
+                "Com usar_modelo verdadeiro, só enfileira se confirmar for verdadeiro."
+            ),
+            _bound_nota(cfg, application),
         ),
         (
             "sugerir_ligacoes",
@@ -216,9 +219,9 @@ def _bound_literatura(cfg):
     return cadastrar_literatura
 
 
-def _bound_nota(cfg):
-    def cadastrar_nota(chunk_id: str, usar_modelo: bool = False) -> Any:
-        return answer(*_nota(cfg, chunk_id, usar_modelo))
+def _bound_nota(cfg, application):
+    def cadastrar_nota(chunk_id: str, usar_modelo: bool = False, confirmar: bool = False) -> Any:
+        return answer(*_nota(cfg, application, chunk_id, usar_modelo, confirmar))
 
     return cadastrar_nota
 
@@ -701,13 +704,13 @@ def _literatura_locked(cfg, source_id: str, fields: dict[str, Any]):
     return path, row["chunk_id"]
 
 
-def _nota(cfg, chunk_id: str, usar_modelo: bool):
+def _nota(cfg, application, chunk_id: str, usar_modelo: bool, confirmar: bool):
     _write_on(cfg)
     chunk_id = _require(chunk_id, "chunk_id")
     if usar_modelo:
-        raise ToolFailure(
-            "A nota com modelo pede a tool paga ligada e confirmar. Nada foi enfileirado."
-        )
+        from zettel.mcp.tools_query import nota_com_modelo
+
+        return nota_com_modelo(cfg, application, chunk_id, confirmar)
 
     def work():
         return _nota_locked(cfg, chunk_id)

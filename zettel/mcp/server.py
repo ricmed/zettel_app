@@ -8,7 +8,7 @@ de protocolo quebra e o ADR registra a troca.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 STATELESS_HTTP = True
 
 
-def build_mcp(cfg: AppConfig) -> MCPServer:
-    """Servidor com as tools de leitura. O teto de chamadas fica no proprio objeto."""
+def build_mcp(cfg: AppConfig, application: Any = None) -> MCPServer:
+    """Servidor com as tools. O teto de chamadas fica no proprio objeto."""
     server = MCPServer(
         name="zettel",
         instructions=(
@@ -32,11 +32,13 @@ def build_mcp(cfg: AppConfig) -> MCPServer:
         ),
     )
     server.budget = McpBudget()  # type: ignore[attr-defined]
+    from zettel.mcp.tools_query import register_query
     from zettel.mcp.tools_read import register_read
     from zettel.mcp.tools_write import register_write
 
     register_read(server, cfg)
-    register_write(server, cfg)
+    register_write(server, cfg, application)
+    register_query(server, cfg, application)
     return server
 
 
