@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from zettel.web import create_app
 
+from tests.fakes import FakeVectorIndex
+
 TOKEN = "m" * 32
 LOGIN = "web-test-secret"
 
@@ -185,9 +187,9 @@ def test_shelf_edits_rating_literature_and_a_note_without_a_model(tmp_path, monk
 
         calls = []
 
-        class DummyIndex:
-            def close(self):
-                return None
+        class DummyIndex(FakeVectorIndex):
+            def __init__(self, **_kwargs: object) -> None:
+                super().__init__()
 
         def fake_suggest(cfg, db, idx, ref):
             calls.append(ref)

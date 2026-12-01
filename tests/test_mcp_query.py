@@ -11,6 +11,8 @@ from zettel.state import StateDB
 from zettel.web import create_app
 from zettel.web_app import OPERATIONS
 
+from tests.fakes import FakeVectorIndex
+
 TOKEN = "m" * 32
 LOGIN = "web-test-secret"
 
@@ -114,12 +116,9 @@ def test_confirmation_enqueues_and_the_search_does_not_call_a_model(tmp_path, mo
 
         return CatalogResult(query=query, sources=[])
 
-    class FakeIndex:
-        def __init__(self, **kwargs):
-            pass
-
-        def close(self):
-            return None
+    class FakeIndex(FakeVectorIndex):
+        def __init__(self, **_kwargs: object) -> None:
+            super().__init__()
 
     class FakeRetriever:
         def __init__(self, cfg, db, idx):
