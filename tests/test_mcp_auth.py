@@ -110,11 +110,18 @@ def test_stateless_tool_list_needs_no_session(client):
     first = _rpc(client, "tools/list")
     assert first.status_code == 200, first.text
     assert "mcp-session-id" not in {name.lower() for name in first.headers}
-    body = first.json()
-    assert body["result"]["tools"] == []
+    names = {tool["name"] for tool in first.json()["result"]["tools"]}
+    assert {
+        "esquema_estante",
+        "obter_fonte",
+        "obter_nota",
+        "obter_literatura",
+        "listar_estante",
+        "buscar_notas",
+    } <= names
     second = _rpc(client, "tools/list")
     assert second.status_code == 200
-    assert second.json()["result"]["tools"] == []
+    assert {tool["name"] for tool in second.json()["result"]["tools"]} == names
 
 
 def test_host_allowlist_uses_the_host_header_only(client, tmp_path, monkeypatch):

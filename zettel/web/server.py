@@ -78,7 +78,7 @@ def _mount_mcp(application: FastAPI, config_path: str | Path | None) -> None:
     from zettel.mcp.server import build_mcp, http_app
 
     cfg = load_config(config_path)
-    server = build_mcp()
+    server = build_mcp(cfg)
     application.state.mcp_server = server
     application.state.mcp_budget = server.budget
     application.mount("/mcp", http_app(server, cfg))

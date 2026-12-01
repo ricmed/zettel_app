@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 STATELESS_HTTP = True
 
 
-def build_mcp() -> MCPServer:
-    """Servidor sem tools ainda. O teto de chamadas fica no proprio objeto."""
+def build_mcp(cfg: AppConfig) -> MCPServer:
+    """Servidor com as tools de leitura. O teto de chamadas fica no proprio objeto."""
     server = MCPServer(
         name="zettel",
         instructions=(
@@ -32,6 +32,9 @@ def build_mcp() -> MCPServer:
         ),
     )
     server.budget = McpBudget()  # type: ignore[attr-defined]
+    from zettel.mcp.tools_read import register_read
+
+    register_read(server, cfg)
     return server
 
 

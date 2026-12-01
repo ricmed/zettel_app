@@ -38,7 +38,7 @@ def lock_path(cfg: Any) -> Path:
 def describe_holder(holder: dict[str, Any] | None) -> str:
     if not holder:
         return "Outra operação mutante está em andamento."
-    surface = "CLI" if holder.get("surface") == "cli" else "web"
+    surface = {"cli": "CLI", "mcp": "MCP"}.get(str(holder.get("surface") or ""), "web")
     return (
         f"Outra operação mutante está em andamento: {holder.get('operation')} "
         f"({surface}, pid {holder.get('pid')}, desde {holder.get('started_at')})."

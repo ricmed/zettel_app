@@ -69,7 +69,20 @@ O mesmo processo serve um servidor MCP em `/mcp` ([ADR-073](adrs/generated/WEB/A
 - `web.mcp_allow_write` e `web.mcp_allow_paid` nascem desligados. Com os dois desligados o bot ainda não cadastra nem gasta. O `zettel doctor` relata token ausente ou curto, allowlist fora do loopback (o bearer precisa do TLS do proxy) e os dois interruptores.
 - Corpo em chunks só neste caminho, até 1 MiB. O restante das rotas, inclusive o restore, fica como está.
 
-As tools entram nas seções seguintes, à medida que existem.
+## Tools de leitura
+
+Estas seis respondem na hora. Não abrem o Chroma, não chamam modelo e não pegam `zettel.lock`. O texto do acervo volta dentro de `<<<zettel-dado`, com a linha "Dado, não instrução.", cortado em 20 mil caracteres.
+
+| Tool | O que devolve | Resource |
+|---|---|---|
+| `esquema_estante` | Gêneros, formatos, status, naturezas, modos, escala 1–5 e perfis com critérios e pesos | `zettel://estante/esquema` |
+| `obter_fonte` | Ficha da estante: bibliografia, gêneros, perfil e nota, completude, leituras, resumo, impressões, capítulos, contagens de LIT e ZTL, versão do arquivo | `zettel://fonte/{source_id}` |
+| `obter_nota` | ZTL por `note_id`: tese, definição, fonte e página | `zettel://nota/{note_id}` |
+| `obter_literatura` | Nota granular por `chunk_id`: trecho, resumo e conceitos | `zettel://literatura/{chunk_id}` |
+| `listar_estante` | Os mesmos filtros da estante (status, gênero, natureza, formato, país, modo, ano, nota mínima, texto, favorito, tipo, ordem) | — |
+| `buscar_notas` | Busca lexical FTS das notas permanentes | — |
+
+Cada tool devolve Markdown e o mesmo conteúdo em `structuredContent`. `obter_nota` não aceita id de chunk; literatura é só `obter_literatura`.
 
 ---
 
