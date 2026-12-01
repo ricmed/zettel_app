@@ -9,8 +9,14 @@ fix_tree() {
     dir=$1
     mkdir -p "$dir"
     owner=$(stat -c %u "$dir")
-    if [ "$owner" != "1000" ] || ! gosu zettel test -w "$dir"; then
+    if [ "$owner" != "1000" ]; then
         chown -R zettel:zettel "$dir"
+    fi
+    # chown não altera o modo. Uma pasta já do zettel e sem escrita precisa
+    # de correção explícita; repetir o chown não a torna gravável.
+    if ! gosu zettel test -w "$dir"; then
+        echo "zettel-entrypoint: $dir pertence ao uid 1000 e não é gravável por esse usuário." >&2
+        exit 1
     fi
 }
 
