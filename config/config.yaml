@@ -450,6 +450,17 @@ decision:
 web:
   job_retention_days: 90       # jobs encerrados mais antigos saem na subida; 0 guarda todos
   article_pause_ttl_hours: 24  # pausa de artigo sem decisão é liberada depois disto; 0 nunca expira
+  # Hosts do header Host em /mcp. Fora da lista o SDK responde 421. Na VPS,
+  # acrescente o dominio que o proxy ja encaminha (e o mesmo com :*).
+  mcp_allowed_hosts:
+    - 127.0.0.1
+    - "127.0.0.1:*"
+    - localhost
+    - "localhost:*"
+    - "[::1]"
+    - "[::1]:*"
+  mcp_allow_write: false       # bot: cadastro, avaliacao, leitura, nota sem modelo
+  mcp_allow_paid: false        # bot: catalogo, busca semantica, pergunta, artigo, nota com modelo
 
 # ── Obsidian (#345): templates e Templater gravados pelo init ──────────
 obsidian:

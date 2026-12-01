@@ -38,6 +38,7 @@ dependencies = [
     "langchain-anthropic>=1.7.7",
     "pypandoc-binary>=1.15",
     "cryptography>=50.0.1",
+    "mcp>=2.3.0",
 ]
 
 # torch comes in through Docling; the extra only picks the build. `uv sync --extra cpu`

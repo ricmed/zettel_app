@@ -34,6 +34,64 @@ DECISION_PROVIDER_ENV: dict[str, tuple[str, ...]] = {
 SESSION_SECRET_MIN_CHARS = 32
 
 
+MCP_TOKEN_MIN_CHARS = 32
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
+
+
+def mcp_host_is_loopback(entry: str) -> bool:
+    """True for a loopback allowlist entry, with or without a port pattern."""
+    base = entry[:-2] if entry.endswith(":*") else entry
+    if base.startswith("[") and "]" in base:
+        base = base[: base.index("]") + 1]
+    elif ":" in base and base.rsplit(":", 1)[-1].isdigit():
+        base = base.rsplit(":", 1)[0]
+    return base.lower() in _LOOPBACK_HOSTS
+
+
+def mcp_checks(cfg: Any) -> list[tuple[str, bool, str]]:
+    """Token, allowlist and the two bot switches, for ``zettel doctor``.
+
+    A missing or short token is a failure. A public host is the expected VPS
+    case: the row stays ok and the detail says the bearer needs the proxy TLS.
+    """
+    token = os.getenv("ZETTEL_MCP_TOKEN", "")
+    if not token:
+        token_row = ("MCP token", False, "ZETTEL_MCP_TOKEN ausente: /mcp responde 503")
+    elif len(token) < MCP_TOKEN_MIN_CHARS:
+        hint = 'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+        token_row = (
+            "MCP token",
+            False,
+            (
+                f"ZETTEL_MCP_TOKEN curto ({len(token)} caracteres, minimo recomendado "
+                f"{MCP_TOKEN_MIN_CHARS}). Gere um com: {hint}"
+            ),
+        )
+    else:
+        token_row = ("MCP token", True, "ok")
+
+    hosts = [str(host) for host in cfg.web.mcp_allowed_hosts]
+    if not hosts:
+        host_row = ("MCP allowlist", False, "vazia: todo host recebe 421")
+    elif all(mcp_host_is_loopback(host) for host in hosts):
+        host_row = ("MCP allowlist", True, "loopback")
+    else:
+        public = ", ".join(host for host in hosts if not mcp_host_is_loopback(host))
+        host_row = (
+            "MCP allowlist",
+            True,
+            f"fora do loopback ({public}): o bearer precisa do TLS do proxy",
+        )
+    write = "ligada" if cfg.web.mcp_allow_write else "desligada"
+    paid = "ligada" if cfg.web.mcp_allow_paid else "desligada"
+    return [
+        token_row,
+        host_row,
+        ("MCP escrita", True, write),
+        ("MCP tools pagas", True, paid),
+    ]
+
+
 def session_secret_warning() -> str | None:
     """A warning when ``SESSION_SECRET`` is set but short; None when absent or long enough."""
     value = os.getenv("SESSION_SECRET", "")

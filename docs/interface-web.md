@@ -4,7 +4,7 @@
 
 A UI FastAPI é server-rendered (Jinja2) e não exige Node, bundler ou acesso direto do navegador ao SQLite/ChromaDB. Não existe subcomando `zettel web`: é um app separado.
 
-Módulos: [`zettel/web/`](../zettel/web/) (rotas, auth, templates; ADR-039), [`web_app.py`](../zettel/web_app.py) (fila de jobs e dispatch), [`progress.py`](../zettel/progress.py) (progresso compartilhado com a CLI), [`markdown.py`](../zettel/markdown.py) (render seguro de Markdown). Decisões: [ADR-022](adrs/generated/WEB/ADR-022-fastapi-server-rendered-jinja2.md), [ADR-023](adrs/generated/WEB/ADR-023-sqlite-backed-job-queue-single-worker.md), [ADR-039](adrs/generated/WEB/ADR-039-web-as-python-package.md), [ADR-040](adrs/generated/WEB/ADR-040-json-pickers-progressive-enhancement.md), [ADR-062](adrs/generated/WEB/ADR-062-web-handlers-run-in-threadpool.md), [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.md).
+Módulos: [`zettel/web/`](../zettel/web/) (rotas, auth, templates; ADR-039), [`web_app.py`](../zettel/web_app.py) (fila de jobs e dispatch), [`progress.py`](../zettel/progress.py) (progresso compartilhado com a CLI), [`markdown.py`](../zettel/markdown.py) (render seguro de Markdown). Decisões: [ADR-022](adrs/generated/WEB/ADR-022-fastapi-server-rendered-jinja2.md), [ADR-023](adrs/generated/WEB/ADR-023-sqlite-backed-job-queue-single-worker.md), [ADR-039](adrs/generated/WEB/ADR-039-web-as-python-package.md), [ADR-040](adrs/generated/WEB/ADR-040-json-pickers-progressive-enhancement.md), [ADR-062](adrs/generated/WEB/ADR-062-web-handlers-run-in-threadpool.md), [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.md), [ADR-073](adrs/generated/WEB/ADR-073-mcp-http-in-the-web-process.md).
 
 ---
 
@@ -55,6 +55,21 @@ Decisão: [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.m
 - **Sair** troca essa chave: encerra todas as sessões, em qualquer navegador, inclusive um cookie copiado.
 - Todos os POSTs exigem token CSRF.
 - A página de configuração/saúde nunca exibe segredos.
+
+---
+
+## MCP
+
+O mesmo processo serve um servidor MCP em `/mcp` ([ADR-073](adrs/generated/WEB/ADR-073-mcp-http-in-the-web-process.md)). Não há segundo processo e o app não termina TLS.
+
+- Na máquina local a URL é `http://127.0.0.1:5000/mcp`.
+- Na VPS que já hospeda o app, a URL é `https://<o domínio de hoje>/mcp`. O TLS continua no proxy. `web.mcp_allowed_hosts` precisa desse domínio (e do mesmo com `:*`), senão o SDK responde 421. A lista olha o header `Host`, não `X-Forwarded-Host`.
+- O bot manda `Authorization: Bearer <ZETTEL_MCP_TOKEN>`. No conector custom do grok.com é esse bearer. O token fica no ambiente, vazio no `.env.example`, e não é o `SESSION_SECRET`. Sem ele, `/mcp` responde 503. Token errado, 401, com uma trava de tentativas separada da do login.
+- O transporte é stateless: um POST por chamada, sem guardar `Mcp-Session-Id`.
+- `web.mcp_allow_write` e `web.mcp_allow_paid` nascem desligados. Com os dois desligados o bot ainda não cadastra nem gasta. O `zettel doctor` relata token ausente ou curto, allowlist fora do loopback (o bearer precisa do TLS do proxy) e os dois interruptores.
+- Corpo em chunks só neste caminho, até 1 MiB. O restante das rotas, inclusive o restore, fica como está.
+
+As tools entram nas seções seguintes, à medida que existem.
 
 ---
 

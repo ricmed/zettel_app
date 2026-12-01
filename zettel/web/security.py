@@ -39,6 +39,17 @@ def password_ok(candidate: str) -> bool:
     return bool(expected) and hmac.compare_digest(candidate.encode(), expected.encode())
 
 
+def mcp_token() -> str:
+    """The MCP bearer. Not ``SESSION_SECRET``, and nothing is derived from it."""
+    return os.environ.get("ZETTEL_MCP_TOKEN", "")
+
+
+def mcp_token_ok(candidate: str) -> bool:
+    """Same comparison as ``password_ok``: raw bytes, constant time, no HMAC tag."""
+    expected = mcp_token()
+    return bool(expected) and hmac.compare_digest(candidate.encode(), expected.encode())
+
+
 def _sign(request: Request, payload: str) -> str:
     key = request.app.state.service.session_key()
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()

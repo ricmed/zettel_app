@@ -347,6 +347,10 @@ def doctor(config: ConfigOption = None):
         secret_warning = session_secret_warning()
         checks.append(("SESSION_SECRET (web)", secret_warning is None, secret_warning or "ok"))
 
+    from zettel.credentials import mcp_checks
+
+    checks.extend(mcp_checks(cfg))
+
     # Inbox
     checks.append(("Inbox path", cfg.inbox_path.exists(), str(cfg.inbox_path)))
 
