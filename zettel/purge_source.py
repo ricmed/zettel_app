@@ -15,6 +15,7 @@ from zettel.stored_path import open_stored
 from zettel.time import now_vault_iso
 from zettel.vault import (
     compose_note,
+    is_sync_artifact,
     literature_chunk_filename_for_row,
     literature_index_filename,
     literature_index_stem,
@@ -207,7 +208,7 @@ def clean_wikilinks_in_vault(
         if not scan_root.exists():
             continue
         for md_file in scan_root.rglob("*.md"):
-            if md_file.resolve() in exclude:
+            if is_sync_artifact(md_file) or md_file.resolve() in exclude:
                 continue
             if _clean_note_file(
                 md_file,

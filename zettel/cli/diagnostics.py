@@ -645,6 +645,22 @@ def doctor(config: ConfigOption = None):
         )
     )
 
+    from zettel.vault import find_sync_conflicts
+
+    sync_conflicts = find_sync_conflicts(cfg.vault_path)
+    conflict_detail = "nenhum"
+    if sync_conflicts:
+        shown = ", ".join(p.relative_to(cfg.vault_path).as_posix() for p in sync_conflicts[:5])
+        extra = f" (+{len(sync_conflicts) - 5})" if len(sync_conflicts) > 5 else ""
+        conflict_detail = f"{shown}{extra}"
+    checks.append(
+        (
+            "Conflitos de sincronizacao (Syncthing)",
+            not sync_conflicts,
+            conflict_detail,
+        )
+    )
+
     # Display
     table = Table(title="Zettelkasten — Doctor")
     table.add_column("Verificação", style="bold")

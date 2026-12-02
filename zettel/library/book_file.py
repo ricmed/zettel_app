@@ -26,7 +26,7 @@ from zettel.library.source_body import (
 )
 from zettel.markdown_fences import h2_section, headings_outside_fences, unclosed_fence
 from zettel.stored_path import store_vault
-from zettel.vault import compose_note, parse_frontmatter
+from zettel.vault import compose_note, is_sync_artifact, parse_frontmatter
 
 SUMMARY_HEADING = "Resumo"
 IMPRESSIONS_HEADING = "Impressões"
@@ -293,7 +293,11 @@ def read_book(path: Path) -> Book | None:
 
 def list_source_files(cfg: Any) -> list[Path]:
     folder = sources_dir(cfg)
-    return sorted(folder.glob("*.md")) if folder.is_dir() else []
+    return (
+        [p for p in sorted(folder.glob("*.md")) if not is_sync_artifact(p)]
+        if folder.is_dir()
+        else []
+    )
 
 
 def list_books(cfg: Any) -> list[Book]:

@@ -15,13 +15,15 @@ SOURCE_KEYS = ("publisher", "edition", "place", "translator", "isbn")
 
 def source_note_path(cfg: Any, source_id: str) -> Path | None:
     """A nota SRC de ``source_id``: o nome previsto pelo citekey, senão uma busca no frontmatter."""
-    from zettel.vault import author_year_label, parse_frontmatter
+    from zettel.vault import author_year_label, is_sync_artifact, parse_frontmatter
 
     folder = Path(cfg.vault_path) / "10_Sources"
     if not folder.is_dir():
         return None
     predicted = sorted(folder.glob(f"SRC - {author_year_label(source_id)} - *.md"))
     for path in predicted + sorted(folder.glob("*.md")):
+        if is_sync_artifact(path):
+            continue
         meta, _ = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
         if meta.get("type") == "source" and meta.get("source_id") == source_id:
             return path
@@ -30,11 +32,13 @@ def source_note_path(cfg: Any, source_id: str) -> Path | None:
 
 def source_note_paths(cfg: Any) -> dict[str, Path]:
     """Toda nota SRC do vault por ``source_id``, numa leitura de ``10_Sources/``."""
-    from zettel.vault import parse_frontmatter
+    from zettel.vault import is_sync_artifact, parse_frontmatter
 
     folder = Path(cfg.vault_path) / "10_Sources"
     paths: dict[str, Path] = {}
     for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+        if is_sync_artifact(path):
+            continue
         meta, _ = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
         source_id = meta.get("source_id")
         if meta.get("type") == "source" and source_id:
@@ -51,7 +55,7 @@ def find_surviving_source(
     com a ficha manual, que ainda não tem arquivo.
     """
     from zettel.harvester.biblio_dedupe import normalize_isbn
-    from zettel.vault import parse_frontmatter
+    from zettel.vault import is_sync_artifact, parse_frontmatter
 
     folder = Path(vault) / "10_Sources"
     if not folder.is_dir():
@@ -60,6 +64,8 @@ def find_surviving_source(
     wanted_isbn = normalize_isbn(isbn) if isbn else ""
     by_isbn: list[dict[str, Any]] = []
     for path in sorted(folder.glob("*.md")):
+        if is_sync_artifact(path):
+            continue
         meta, _ = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
         if not isinstance(meta, dict) or meta.get("type") != "source":
             continue

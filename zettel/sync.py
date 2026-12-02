@@ -40,6 +40,7 @@ from zettel.vault import (
     MalformedFrontmatter,
     _block_pattern,
     frontmatter_json,
+    is_sync_artifact,
     parse_frontmatter,
     parse_frontmatter_strict,
     permanent_wikilink,
@@ -197,6 +198,9 @@ def _sync_all(cfg: AppConfig, db: StateDB, vectors: _Vectors, *, prune: bool) ->
         pattern = "**/*.md" if note_type == "literature" else "*.md"
         for md_file in sorted(scan_dir.glob(pattern)):
             if not md_file.is_file():
+                continue
+            if is_sync_artifact(md_file):
+                logger.warning("Sync manual: ignorando artefato de sincronização %s", md_file.name)
                 continue
             try:
                 result = _sync_single_note(cfg, db, vectors, md_file, note_type, run)

@@ -67,6 +67,7 @@ from zettel.stored_path import open_stored, store_vault
 from zettel.taxonomy import TaxonomyLoadError, resolve_allowed_topics
 from zettel.time import now_vault_iso
 from zettel.vault import (
+    is_sync_artifact,
     note_filename,
     parse_frontmatter,
     permanent_wikilink,
@@ -582,6 +583,8 @@ def orphan_moc_files(cfg: AppConfig, db: StateDB) -> list[Path]:
         return []
     orphans: list[Path] = []
     for path in sorted(moc_dir.glob("*.md")):
+        if is_sync_artifact(path):
+            continue
         meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
         moc_id = meta.get("moc_id")
         if meta.get("origin") in (PIPELINE_ORIGIN, "hub_pipeline") and not (

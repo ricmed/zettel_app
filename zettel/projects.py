@@ -20,6 +20,7 @@ from zettel.vault import (
     PROJECTS_DIR,
     _slug,
     compose_note,
+    is_sync_artifact,
     parse_frontmatter,
     permanent_wikilink,
 )
@@ -82,7 +83,13 @@ def list_projects(cfg: Any) -> list[Project]:
     folder = projects_dir(cfg)
     if not folder.is_dir():
         return []
-    found = [p for p in (read_project(path) for path in sorted(folder.glob("*.md"))) if p]
+    found = [
+        p
+        for p in (
+            read_project(path) for path in sorted(folder.glob("*.md")) if not is_sync_artifact(path)
+        )
+        if p
+    ]
     return sorted(found, key=lambda p: str(p.meta.get("updated_at") or ""), reverse=True)
 
 
@@ -91,6 +98,8 @@ def load_project(cfg: Any, project_id: str) -> Project:
         raise ProjectNotFound(project_id)
     folder = projects_dir(cfg)
     for path in sorted(folder.glob(f"{PROJECT_PREFIX} - {project_id}*.md")):
+        if is_sync_artifact(path):
+            continue
         project = read_project(path)
         if project and project.project_id == project_id:
             return project
