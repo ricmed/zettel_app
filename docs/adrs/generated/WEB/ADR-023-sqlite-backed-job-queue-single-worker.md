@@ -84,3 +84,10 @@ Two handles exclude each other inside one process too, which is what keeps a req
 ## Addendum (2026-10-20): retention of finished jobs (#313)
 
 `web_jobs` and `web_job_events` grew forever. On start, after `recover_web_jobs`, the worker calls `StateDB.purge_web_jobs(older_than_days=web.job_retention_days)` (90 by default, `0` keeps everything): finished jobs (`succeeded`, `failed`, `interrupted`) older than that go, with their events and their `web_job_runs` links by cascade. The `runs` rows stay, since they are pipeline history that `zettel status` reads. A preparation's `web_harvest_reviews` row goes with its job, and its snapshot is then removed by `discard_orphan_preparations`. Queued, running and parked jobs are never purged.
+
+## Addendum (2026-12-02): automatic vault sync watcher (#459)
+
+When external file synchronization (e.g., Syncthing) delivers offline edits into `vault/`, the idle `WebWorker` polls watched Markdown folders (`10_Sources`, `20_Literature`, `30_Permanent`, `40_MOCs`, `50_Projetos`) via `zettel/vault_watch.py` (`VaultWatcher`, stdlib `stat` `(mtime_ns, size)`, ignoring hidden files and `vault.is_sync_artifact`) every `web.auto_sync_interval_seconds` (schema default `0.0` = off; `10.0` in operational `config/config.yaml`) and waits `web.auto_sync_debounce_seconds` (`15.0` s) of quiet time before enqueueing a standard `sync` job (`{"source": "auto"}`) on the same single SQLite queue.
+
+* **No broker and no busy-loop.** Before enqueueing, the worker checks `oplock.lock_holder(lock_path(cfg))` and defers if a CLI or request writer holds `data/zettel.lock`, sleeping `retry_wait=_LOCK_RETRY_SECONDS` (`2.0` s) instead of tight-polling.
+* **Conservative reset policy.** The baseline resets on worker startup and after `sync` or `restore` completes (`WebWorker._execute`), preventing sync loops from `sync-manual`'s own managed-block/frontmatter writes while letting online writes run a conservative follow-up `sync` (`retention.flush`) so concurrent external edits are never dropped.

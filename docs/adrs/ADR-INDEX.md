@@ -1,6 +1,6 @@
 # zettel_app ADR Index (72 Decisions)
 
-**Last Updated**: 2026-11-30  
+**Last Updated**: 2026-12-02  
 **Status**: Complete — 72 formal ADRs (001–073; 044 unused) across 13 modules
 
 ---
@@ -715,6 +715,14 @@
 | **Modules Covered** | 13 |
 
 The counts in this file are pinned to `docs/adrs/generated/` by `tests/test_docs_adr_references.py`.
+
+---
+
+## Status Update (2026-12-02, vault sync)
+
+✅ Addenda for bidirectional Syncthing vault synchronization and auto-sync (epic #457):
+- **ADR-023:** `VaultWatcher` (`zettel/vault_watch.py`) polls `vault/` while idle, debounces external edits, defers on `data/zettel.lock` without busy-polling (`retry_wait=2.0`), queues `sync` on the single worker, and resets its baseline on `sync`/`restore` completion (#459).
+- **ADR-066:** synchronization is restricted to `vault/` (never `data/`); `is_sync_artifact` and `.stversions/` exclusions protect readers and `init --reset`, and `find_sync_conflicts` surfaces `.sync-conflict-*` files in `zettel doctor` (#458, #460).
 
 ---
 
