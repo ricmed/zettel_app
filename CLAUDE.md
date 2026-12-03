@@ -52,9 +52,11 @@ uv sync --extra cu126      # or --extra cpu; then uv run --no-sync (plain uv run
 uvicorn zettel.web:app --host 0.0.0.0 --port 5000
 
 # Web UI and CLI in Docker (TORCH_EXTRA=cpu|cu126; data/, vault/, config/ mounted).
-# `docker compose up -d` also starts the Syncthing sidecar: the GUI stays on
-# 127.0.0.1:8384 (SSH tunnel). Set the GUI user and password there before adding
-# the Coolify domain https://sync-zettel.ricmed.dev
+# Syncthing is the optional profile `syncthing`: plain `docker compose up -d`
+# does not start it. Enable with `--profile syncthing` or COMPOSE_PROFILES=syncthing
+# (set that variable on the Coolify resource). The GUI stays on 127.0.0.1:8384
+# (SSH tunnel). Set the GUI user and password there before adding the Coolify
+# domain https://sync-zettel.ricmed.dev
 # (Domains value https://sync-zettel.ricmed.dev:8384, internal port only).
 docker compose up -d
 docker compose run --rm zettel python -m zettel <command>

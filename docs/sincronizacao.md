@@ -36,9 +36,15 @@ web:
 
 ## 1. VPS (Docker Compose / Coolify)
 
-O [`docker-compose.yml`](../docker-compose.yml) sobe o serviço `syncthing` junto com o `zettel` (`docker compose up -d`), com o mesmo `uid 1000` (`PUID=1000`, `PGID=1000`) do usuário `zettel`, para o servidor continuar gravando nos arquivos sincronizados. Quem não quiser o sidecar no computador local para o container.
+O [`docker-compose.yml`](../docker-compose.yml) traz o serviço `syncthing` no profile `syncthing`, com o mesmo `uid 1000` (`PUID=1000`, `PGID=1000`) do usuário `zettel`, para o servidor continuar gravando nos arquivos sincronizados. `docker compose up -d` sobe só o `zettel`. O sidecar fica de fora de propósito: ele ocupa a porta `22000` e publica a GUI em `127.0.0.1:8384`. Quem não for sincronizar o vault não precisa dessa imagem, dessa porta nem desse processo.
 
 ### Com Docker Compose direto
+
+```bash
+docker compose --profile syncthing up -d
+```
+
+O mesmo efeito vale com a variável `COMPOSE_PROFILES=syncthing` no ambiente ou no `.env` do projeto. Sem o profile, o comando abaixo não cria o container do Syncthing:
 
 ```bash
 docker compose up -d
@@ -54,13 +60,14 @@ Depois abra `http://127.0.0.1:8384` no navegador.
 
 ### No Coolify
 
-O mesmo compose sobe o sidecar. O proxy do Coolify entrega a GUI em HTTPS na porta 443. O domínio deste deploy é `https://sync-zettel.ricmed.dev`.
+O proxy do Coolify entrega a GUI em HTTPS na porta 443. O domínio deste deploy é `https://sync-zettel.ricmed.dev`. O Coolify não passa `--profile` sozinho: sem a variável abaixo, o deploy sobe só o `zettel`.
 
-1. Aponte o DNS de `sync-zettel.ricmed.dev` para a VPS (registro próprio ou um wildcard `*.ricmed.dev` que já aponte).
-2. Mantenha `PUID=1000` e `PGID=1000`, e o mesmo volume de `vault/` do serviço `zettel` (`/app/vault` no Zettel, `/vault` no Syncthing).
-3. Libere a porta `22000` (TCP e UDP) no firewall da VPS para transferência direta P2P (ou use os relays públicos padrão do Syncthing sem abrir portas). A porta `8384` permanece fechada para a internet: no host ela escuta só em `127.0.0.1`.
-4. Pelo túnel SSH, abra `http://127.0.0.1:8384` e defina usuário e senha fortes na GUI (**Actions → Settings → GUI**). Num `/config` novo a interface nasce sem credencial. A senha não fica no repositório. Nesse mesmo acesso, configure a pasta (path `/vault`, id `zettel-vault`).
-5. Só então, no recurso Docker Compose, em **Domains → Add domain**, escolha o serviço `syncthing` e informe `https://sync-zettel.ricmed.dev:8384`. O sufixo `:8384` é a porta **dentro** do container. O navegador abre `https://sync-zettel.ricmed.dev`. O bind em `127.0.0.1` não cobre o tráfego que o proxy envia direto ao container. O Coolify gera as labels do proxy e as regrava a cada deploy; o compose não traz labels Traefik. Se a abertura no domínio mostrar "Host check error", mude o listen address da GUI para `0.0.0.0:8384` (a checagem de Host só vale quando o bind é localhost).
+1. No recurso Docker Compose, defina `COMPOSE_PROFILES=syncthing` e faça o deploy de novo. O Compose lê essa variável e sobe o sidecar. Sem ela, o serviço continua desligado.
+2. Aponte o DNS de `sync-zettel.ricmed.dev` para a VPS (registro próprio ou um wildcard `*.ricmed.dev` que já aponte).
+3. Mantenha `PUID=1000` e `PGID=1000`, e o mesmo volume de `vault/` do serviço `zettel` (`/app/vault` no Zettel, `/vault` no Syncthing).
+4. Libere a porta `22000` (TCP e UDP) no firewall da VPS para transferência direta P2P (ou use os relays públicos padrão do Syncthing sem abrir portas). A porta `8384` permanece fechada para a internet: no host ela escuta só em `127.0.0.1`.
+5. Pelo túnel SSH, abra `http://127.0.0.1:8384` e defina usuário e senha fortes na GUI (**Actions → Settings → GUI**). Num `/config` novo a interface nasce sem credencial. A senha não fica no repositório. Nesse mesmo acesso, configure a pasta (path `/vault`, id `zettel-vault`).
+6. Só então, no recurso Docker Compose, em **Domains → Add domain**, escolha o serviço `syncthing` e informe `https://sync-zettel.ricmed.dev:8384`. O sufixo `:8384` é a porta **dentro** do container. O navegador abre `https://sync-zettel.ricmed.dev`. O bind em `127.0.0.1` não cobre o tráfego que o proxy envia direto ao container. O Coolify gera as labels do proxy e as regrava a cada deploy; o compose não traz labels Traefik. Se a abertura no domínio mostrar "Host check error", mude o listen address da GUI para `0.0.0.0:8384` (a checagem de Host só vale quando o bind é localhost).
 
 ### Configuração da pasta na VPS
 
@@ -69,7 +76,7 @@ Na UI aberta pelo túnel, antes do domínio público:
 - **Folder Path:** `/vault`
 - **Folder ID / Label:** `zettel-vault`
 - **File Versioning:** *Simple File Versioning* (ex.: manter `5` versões) para proteger contra exclusões acidentais.
-- A senha da GUI já foi definida no passo 4.
+- A senha da GUI já foi definida no passo 5.
 
 ---
 
