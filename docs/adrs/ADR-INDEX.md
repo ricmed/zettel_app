@@ -722,7 +722,7 @@ The counts in this file are pinned to `docs/adrs/generated/` by `tests/test_docs
 
 ✅ Addenda for bidirectional Syncthing vault synchronization and auto-sync (epic #457):
 - **ADR-023:** `VaultWatcher` (`zettel/vault_watch.py`) polls `vault/` while idle, debounces external edits, defers on `data/zettel.lock` without busy-polling (`retry_wait=2.0`), queues `sync` on the single worker, and resets its baseline on `sync`/`restore` completion (#459).
-- **ADR-066:** synchronization is restricted to `vault/` (never `data/`); `is_sync_artifact` and `.stversions/` exclusions protect readers and `init --reset`, and `find_sync_conflicts` surfaces `.sync-conflict-*` files in `zettel doctor` (#458, #460). The Coolify GUI is `https://sync-zettel.ricmed.dev` via the proxy (Domains suffix `:8384` is the container port); host port 8384 stays on loopback and sync stays on `22000` (#463).
+- **ADR-066:** synchronization is restricted to `vault/` (never `data/`); `is_sync_artifact` and `.stversions/` exclusions protect readers and `init --reset`, and `find_sync_conflicts` surfaces `.sync-conflict-*` files in `zettel doctor` (#458, #460). The Coolify GUI is `https://sync-zettel.ricmed.dev` via the proxy (Domains suffix `:8384` is the container port) only after the GUI password is set through the loopback tunnel; host port 8384 stays on loopback and sync stays on `22000` (#463).
 
 ---
 

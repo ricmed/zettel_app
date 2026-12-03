@@ -25,10 +25,11 @@ services:
     restart: unless-stopped
 
   # Sidecar de sincronia (Syncthing) para o vault. Sobe com `docker compose up -d`.
-  # A GUI fica em 127.0.0.1:8384 (túnel SSH). No Coolify, Domains do serviço
-  # syncthing = https://sync-zettel.ricmed.dev:8384 (o sufixo é a porta interna;
-  # o navegador abre https://sync-zettel.ricmed.dev). Sem labels Traefik:
-  # o Coolify gera e regrava as labels a cada deploy.
+  # A GUI fica em 127.0.0.1:8384 (túnel SSH). Defina usuário e senha nesse
+  # túnel antes de criar o domínio no Coolify. Domains do serviço syncthing =
+  # https://sync-zettel.ricmed.dev:8384 (o sufixo é a porta interna; o navegador
+  # abre https://sync-zettel.ricmed.dev). Sem labels Traefik: o Coolify gera
+  # e regrava as labels a cada deploy.
   # Veja docs/sincronizacao.md antes de expor a porta 8384 fora do loopback.
   syncthing:
     image: lscr.io/linuxserver/syncthing:latest
