@@ -36,15 +36,15 @@ web:
 
 ## 1. VPS (Docker Compose / Coolify)
 
-O [`docker-compose.yml`](../docker-compose.yml) já traz o serviço opcional `syncthing` com o mesmo `uid 1000` (`PUID=1000`, `PGID=1000`) do usuário `zettel`, garantindo que o servidor continue conseguindo gravar nos arquivos sincronizados.
+O [`docker-compose.yml`](../docker-compose.yml) sobe o serviço `syncthing` junto com o `zettel` (`docker compose up -d`), com o mesmo `uid 1000` (`PUID=1000`, `PGID=1000`) do usuário `zettel`, para o servidor continuar gravando nos arquivos sincronizados. Quem não quiser o sidecar no computador local para o container.
 
 ### Com Docker Compose direto
 
 ```bash
-docker compose --profile syncthing up -d
+docker compose up -d
 ```
 
-Para acessar a interface web do Syncthing (`8384`) sem expô-la na internet, abra um túnel SSH a partir do seu PC:
+A interface web (`8384`) fica publicada só em `127.0.0.1`. Para abri-la sem expô-la na internet, use um túnel SSH a partir do seu PC:
 
 ```bash
 ssh -N -L 8384:127.0.0.1:8384 usuario@sua-vps
@@ -54,10 +54,13 @@ Depois abra `http://127.0.0.1:8384` no navegador.
 
 ### No Coolify
 
-1. No serviço/stack do `zettel`, adicione o bloco `syncthing` (sem a linha `profiles: ["syncthing"]`) montando **o mesmo volume** de `vault/` que o container `zettel` usa em `/app/vault`, mapeado como `/vault` no Syncthing.
-2. Mantenha `PUID=1000` e `PGID=1000`.
-3. Libere a porta `22000` (TCP e UDP) no firewall da VPS para transferência direta P2P (ou use os relays públicos padrão do Syncthing sem abrir portas).
-4. Para a porta `8384`, use túnel SSH ou um proxy com autenticação em **Settings → GUI** (usuário e senha fortes).
+O mesmo compose sobe o sidecar. O proxy do Coolify entrega a GUI em HTTPS na porta 443. O domínio deste deploy é `https://sync-zettel.ricmed.dev`.
+
+1. Aponte o DNS de `sync-zettel.ricmed.dev` para a VPS (registro próprio ou um wildcard `*.ricmed.dev` que já aponte).
+2. No recurso Docker Compose, em **Domains → Add domain**, escolha o serviço `syncthing` e informe `https://sync-zettel.ricmed.dev:8384`. O sufixo `:8384` é a porta **dentro** do container. O navegador abre `https://sync-zettel.ricmed.dev`. O Coolify gera as labels do proxy e as regrava a cada deploy; o compose não traz labels Traefik.
+3. Mantenha `PUID=1000` e `PGID=1000`, e o mesmo volume de `vault/` do serviço `zettel` (`/app/vault` no Zettel, `/vault` no Syncthing).
+4. Libere a porta `22000` (TCP e UDP) no firewall da VPS para transferência direta P2P (ou use os relays públicos padrão do Syncthing sem abrir portas). A porta `8384` permanece fechada para a internet: no host ela escuta só em `127.0.0.1`.
+5. Defina usuário e senha fortes na GUI (**Actions → Settings → GUI**) pelo túnel SSH, antes de tratar a URL como aberta. A senha não fica no repositório. Se a primeira abertura no domínio mostrar "Host check error", mude o listen address da GUI para `0.0.0.0:8384` (a checagem de Host só vale quando o bind é localhost).
 
 ### Configuração da pasta na VPS
 
