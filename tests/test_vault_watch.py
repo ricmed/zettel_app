@@ -200,6 +200,17 @@ def test_vault_watcher_debounces_and_resets(tmp_path: Path):
     now[0] = 60.0
     assert not watcher.check(vault, interval=10.0, debounce=15.0)
 
+    # Reset with an explicit pre-sync baseline preserves edits made afterward
+    pre_snapshot = snapshot_vault(vault)
+    (perm / "ZTL - 01ABD - concorrente.md").write_text(
+        "---\ntitle: B\n---\n\nNovo", encoding="utf-8"
+    )
+    watcher.reset(vault, baseline=pre_snapshot)
+    now[0] = 70.0
+    assert not watcher.check(vault, interval=10.0, debounce=15.0)
+    now[0] = 85.0
+    assert watcher.check(vault, interval=10.0, debounce=15.0)
+
 
 def test_web_worker_auto_syncs_new_manual_note_once(tmp_path: Path, monkeypatch):
     for var in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
@@ -229,8 +240,17 @@ def test_web_worker_auto_syncs_new_manual_note_once(tmp_path: Path, monkeypatch)
     worker = WebWorker(ConfigCache(config))
     worker.start()
     try:
-        note = vault / "30_Permanent" / "ZTL - nota-offline.md"
-        _write_md(note, {"type": "permanent", "title": "Offline"}, "> **Tese**: Nota escrita fora.")
+        note = vault / "30_Permanent" / "ZTL - 01ARZ3NDEKTSV4RRFFQ69G5FB0 - nota-offline.md"
+        _write_md(
+            note,
+            {
+                "type": "permanent",
+                "note_id": "01ARZ3NDEKTSV4RRFFQ69G5FB0",
+                "origin": "manual",
+                "title": "Offline",
+            },
+            "> **Tese**: Nota escrita fora.",
+        )
 
         deadline = time.monotonic() + 30.0
         auto_jobs = []
@@ -242,7 +262,11 @@ def test_web_worker_auto_syncs_new_manual_note_once(tmp_path: Path, monkeypatch)
                     for j in db.list_web_jobs()
                     if j["operation"] == "sync" and (j.get("payload") or {}).get("source") == "auto"
                 ]
-                if auto_jobs and auto_jobs[0]["state"] == "succeeded":
+                if (
+                    auto_jobs
+                    and auto_jobs[0]["state"] == "succeeded"
+                    and worker._watcher._baseline == snapshot_vault(vault)
+                ):
                     break
             finally:
                 db.close()
@@ -262,6 +286,98 @@ def test_web_worker_auto_syncs_new_manual_note_once(tmp_path: Path, monkeypatch)
         worker.stop()
 
     # After stopping the worker, baseline matches disk (no sync loop)
+    assert worker._watcher._baseline == snapshot_vault(vault)
+
+
+def test_web_worker_preserves_edits_arriving_during_sync(tmp_path: Path, monkeypatch):
+    for var in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+
+    vault = tmp_path / "vault"
+    (vault / "30_Permanent").mkdir(parents=True)
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "\n".join(
+            [
+                f"vault_path: {vault}",
+                f"inbox_path: {tmp_path / 'inbox'}",
+                f"chroma_path: {tmp_path / 'chroma'}",
+                f"state_db_path: {tmp_path / 'state.db'}",
+                f"cache_path: {tmp_path / 'cache'}",
+                "embedding:",
+                "  provider: openai",
+                "web:",
+                "  auto_sync_interval_seconds: 0.05",
+                "  auto_sync_debounce_seconds: 0.05",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    real_dispatch = WebWorker._dispatch
+    injected = False
+
+    def dispatch_with_concurrent_edit(*args, **kwargs):
+        nonlocal injected
+        result = real_dispatch(*args, **kwargs)
+        operation = args[3] if len(args) > 3 else kwargs.get("operation")
+        if operation == "sync" and not injected:
+            injected = True
+            _write_md(
+                vault / "30_Permanent" / "ZTL - 01ARZ3NDEKTSV4RRFFQ69G5FB1 - concorrente.md",
+                {
+                    "type": "permanent",
+                    "note_id": "01ARZ3NDEKTSV4RRFFQ69G5FB1",
+                    "origin": "manual",
+                    "title": "Concorrente",
+                },
+                "> **Tese**: Chegou durante o sync.",
+            )
+        return result
+
+    monkeypatch.setattr(WebWorker, "_dispatch", staticmethod(dispatch_with_concurrent_edit))
+
+    worker = WebWorker(ConfigCache(config))
+    worker.start()
+    try:
+        _write_md(
+            vault / "30_Permanent" / "ZTL - nota-inicial.md",
+            {"type": "permanent", "title": "Inicial"},
+            "> **Tese**: Disparou o primeiro sync.",
+        )
+
+        deadline = time.monotonic() + 30.0
+        auto_jobs = []
+        titles: set[str] = set()
+        while time.monotonic() < deadline:
+            db = StateDB(tmp_path / "state.db")
+            try:
+                auto_jobs = [
+                    j
+                    for j in db.list_web_jobs()
+                    if j["operation"] == "sync" and (j.get("payload") or {}).get("source") == "auto"
+                ]
+                titles = {n["title"] for n in db.list_notes()}
+                all_done = auto_jobs and all(j["state"] == "succeeded" for j in auto_jobs)
+                if (
+                    injected
+                    and len(auto_jobs) >= 2
+                    and all_done
+                    and {"Inicial", "Concorrente"} <= titles
+                    and worker._watcher._baseline == snapshot_vault(vault)
+                ):
+                    break
+            finally:
+                db.close()
+            time.sleep(0.05)
+
+        assert injected
+        assert len(auto_jobs) >= 2
+        assert all(j["state"] == "succeeded" for j in auto_jobs)
+        assert {"Inicial", "Concorrente"} <= titles
+    finally:
+        worker.stop()
+
     assert worker._watcher._baseline == snapshot_vault(vault)
 
 

@@ -23,7 +23,7 @@ from zettel.config import AppConfig, load_config
 from zettel.llm import LLMUnavailableError
 from zettel.state import StateDB
 from zettel.state.runs import current_web_job
-from zettel.vault_watch import VaultWatcher
+from zettel.vault_watch import VaultWatcher, snapshot_vault
 
 logger = logging.getLogger(__name__)
 
@@ -869,6 +869,7 @@ class WebWorker:
         operation = job.get("operation", "")
         # Every run this job opens is linked to it in start_run (#311).
         run_link = current_web_job.set(job_id)
+        pre_sync_snapshot = snapshot_vault(cfg.vault_path) if operation == "sync" else None
         try:
             progress.emit(ProgressEvent("starting", f"Iniciando {operation}."))
             from zettel.config import env_file_path
@@ -955,7 +956,9 @@ class WebWorker:
             for path in (phrase_path, archive_path):
                 if path is not None:
                     path.unlink(missing_ok=True)
-            if succeeded and operation in {"sync", "restore"}:
+            if succeeded and operation == "sync":
+                self._watcher.reset(cfg.vault_path, baseline=pre_sync_snapshot)
+            elif succeeded and operation == "restore":
                 self._watcher.reset(cfg.vault_path)
             if succeeded and operation == "harvest" and payload.get("review_id"):
                 try:

@@ -51,9 +51,14 @@ class VaultWatcher:
         self._changed_at: float | None = None
         self._last_check: float | None = None
 
-    def reset(self, vault_path: Path) -> None:
-        """Record the current vault state as the clean baseline."""
-        self._baseline = snapshot_vault(vault_path)
+    def reset(
+        self,
+        vault_path: Path,
+        *,
+        baseline: dict[str, tuple[int, int]] | None = None,
+    ) -> None:
+        """Record ``baseline`` (or the current vault state) as the clean baseline."""
+        self._baseline = dict(baseline) if baseline is not None else snapshot_vault(vault_path)
         self._pending = None
         self._changed_at = None
         self._last_check = self._clock()
