@@ -265,6 +265,22 @@ decision:
     article_judge: off
     corroborates: off
 
+# ── Interface web e MCP (ADR-022, ADR-023, ADR-073) ───────────────────────
+web:
+  job_retention_days: 90         # jobs encerrados mais antigos saem na subida; 0 guarda todos
+  article_pause_ttl_hours: 24    # pausa de artigo sem decisao expira depois disto; 0 nunca expira
+  mcp_allowed_hosts:             # hosts aceitos no header Host em /mcp (na VPS, inclua o dominio)
+    - 127.0.0.1
+    - "127.0.0.1:*"
+    - localhost
+    - "localhost:*"
+    - "[::1]"
+    - "[::1]:*"
+  mcp_allow_write: false         # bot: cadastro, avaliacao, leitura e nota sem modelo (YAML operacional liga)
+  mcp_allow_paid: false          # bot: catalogo, busca semantica, pergunta, artigo e nota com modelo
+  auto_sync_interval_seconds: 0.0   # varredura do vault por edicoes externas (0 desliga; YAML operacional: 10)
+  auto_sync_debounce_seconds: 15.0  # espera sem novas edicoes antes de enfileirar sync
+
 # ── Estante (ADR-068) ───────────────────────────────────────────────────
 library:
   rating_path: ./config/library.yaml   # generos, criterios e perfis de avaliacao
@@ -295,6 +311,7 @@ Notas de uso:
 
   Um vocabulário inválido é recusado ao carregar. O `doctor` mostra o erro, e `extract`, `connect` e `ask` seguem em modo conceito. `retrieval.article.academic_include_reflective` (padrão `false`) decide se as notas reflexivas entram no artigo acadêmico.
 - `decision.*` não é uma fase de LLM; veja [Camada de decisão tipada](#camada-de-decisão-tipada-typesafe-jev).
+- `web.*` controla retenção da fila, expiração de artigos pausados, permissões/hosts do `/mcp` ([interface-web.md](interface-web.md#mcp)) e o watcher de auto-sync do `vault/` (`auto_sync_interval_seconds: 0` desliga o watcher; o `config/config.yaml` operacional usa `10` s e debounce de `15` s; veja [sincronizacao.md](sincronizacao.md)).
 
 ---
 

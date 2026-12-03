@@ -469,6 +469,8 @@ web:
     - "zettel-app.ricmed.dev:*"
   mcp_allow_write: true       # bot: cadastro, avaliacao, leitura, nota sem modelo
   mcp_allow_paid: true        # bot: catalogo, busca semantica, pergunta, artigo, nota com modelo
+  auto_sync_interval_seconds: 10   # varre o vault a cada N s por edições externas (0 = desligado)
+  auto_sync_debounce_seconds: 15   # aguarda N s sem novas mudanças antes de enfileirar sync
 
 # ── Obsidian (#345): templates e Templater gravados pelo init ──────────
 obsidian:

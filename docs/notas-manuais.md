@@ -242,6 +242,7 @@ A nota precisa estar indexada (`sync-manual` antes). Flags em [cli.md](cli.md#su
 
 ## Ver também
 
+- [Sincronização do vault](sincronizacao.md) — Syncthing entre VPS, Windows e Linux com auto-sync
 - [Comandos](cli.md#new-note) — flags de `new-note`, `sync-manual` e `suggest-links`
 - [Notas geradas](notas.md) — o formato que suas notas manuais devem seguir
 - [Recuperação](recuperacao.md) — como as notas manuais entram no grafo e no `ask`

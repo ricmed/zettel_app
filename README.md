@@ -52,6 +52,7 @@ MOCs (portas de entrada) por categoria da taxonomia + clusterização
 | [Notas geradas](docs/notas.md)                  | Formato de SRC, índice LIT, LIT granular e ZTL; tipos documentais ABNT                   |
 | [Recuperação](docs/recuperacao.md)              | Busca híbrida (vetor + BM25 + RRF), GraphRAG, piso de relevância, `ask` e `article`      |
 | [Notas manuais](docs/notas-manuais.md)          | `new-note`, templates do Obsidian, `sync-manual` offline, `suggest-links`, adoção de LIT e de imagens, caminho LIT → ZTL |
+| [Sincronização do vault](docs/sincronizacao.md) | Syncthing entre VPS, Windows e Linux, `.stignore`, auto-sync na web e conflitos          |
 | [Interface web](docs/interface-web.md)          | Subir a UI, páginas, fila de jobs, o que é exclusivo da CLI                              |
 | [Operação](docs/operacao.md)                    | Retenção, `reindex`/`rebuild`/`rechunk`, dumps, purga, remoção de fonte, backup          |
 | [Solução de problemas](docs/troubleshooting.md) | Sintomas comuns e como sair deles                                                        |
@@ -193,7 +194,7 @@ uvicorn zettel.web:app --host 0.0.0.0 --port 5000
 
 - App FastAPI server-rendered (Jinja2), sem Node nem bundler — não há subcomando `zettel web`.
 - Login por `SESSION_SECRET` (variável de ambiente, não vai no `config.yaml`), com tentativas limitadas; cookie assinado por uma chave aleatória (nada derivado do segredo sai do servidor), revogado no "Sair", e CSRF em todo POST.
-- Instância única com fila de jobs no SQLite: **um** trabalho mutante por vez; operações destrutivas continuam só na CLI.
+- Instância única com fila de jobs no SQLite: **um** trabalho mutante por vez; operações destrutivas continuam só na CLI. Com `web.auto_sync_interval_seconds > 0`, o worker também detecta edições externas no `vault/` (ex.: via Syncthing) e dispara `sync` automático após o debounce ([docs/sincronizacao.md](docs/sincronizacao.md)).
 - **Acervo** (`/studio`): perguntar, catálogo, resumir, artigo (com pausa para revisar contexto e outline) e exportar skill. O catálogo responde na página; os outros entram na fila.
 - **Mesas** (`/projetos`): escrever a partir das ZTLs. Veja a seção a seguir.
 - **Estante** (`/books`): seus livros, leituras, notas e painel. Veja [A Estante](#a-estante).
@@ -267,6 +268,7 @@ A **fonte operacional** é `[config/config.yaml](config/config.yaml)` — é o a
 | `images.*`                                                                               | Extração e descrição multimodal de imagens                                                                                           |
 | `decision.*`                                                                             | Camada de decisão tipada (TypeSafe Jev) em modo shadow: grava o veredito ao lado de dedupe, categoria do cluster, juiz do artigo e aresta `corroborates`, sem agir (ADR-055) |
 | `library.*`                                                                              | Estante: caminho do vocabulário (`config/library.yaml`: gêneros, critérios, perfis de avaliação), tipos de documento que viram livro no harvest, status inicial, letras do código e pesquisa de livros e capas (Google Books, Open Library) |
+| `web.*`                                                                                  | Interface web: retenção de jobs, TTL de artigo pausado, allowlist/interruptores do `/mcp` e varredura de auto-sync do `vault/` (`auto_sync_interval_seconds`, `auto_sync_debounce_seconds`) |
 | `language`, `log_level`, `device`                                                        | Idioma do conteúdo gerado, logging e dispositivo (CPU/CUDA)                                                                          |
 
 

@@ -23,6 +23,7 @@ from zettel.config import AppConfig, load_config
 from zettel.llm import LLMUnavailableError
 from zettel.state import StateDB
 from zettel.state.runs import current_web_job
+from zettel.vault_watch import VaultWatcher, snapshot_vault
 
 logger = logging.getLogger(__name__)
 
@@ -632,6 +633,7 @@ class WebWorker:
         # When each article parked, by the worker's clock (#317).
         self._parked_since: dict[str, float] = {}
         self._clock = clock
+        self._watcher = VaultWatcher(clock=clock)
         self._files_lock = threading.Lock()
         # Passphrase file and optional upload, keyed by job, never written to SQLite.
         self._pending: dict[str, tuple[Path, Path | None]] = {}
@@ -663,6 +665,9 @@ class WebWorker:
             discard_orphan_preparations(self.config.get(), db)
         finally:
             db.close()
+        cfg = self.config.get()
+        if cfg.web.auto_sync_interval_seconds > 0:
+            self._watcher.reset(cfg.vault_path)
         self._thread = threading.Thread(target=self._run, name="zettel-web-worker", daemon=True)
         self._thread.start()
 
@@ -775,7 +780,9 @@ class WebWorker:
             finally:
                 db.close()
             if not job:
-                self._wake.wait(timeout=_IDLE_WAKE_SECONDS)
+                if self._maybe_enqueue_auto_sync():
+                    continue
+                self._wake.wait(timeout=self._idle_wait_seconds())
                 continue
             if lock is None:
                 self._wake.wait(timeout=_LOCK_RETRY_SECONDS)
@@ -784,6 +791,37 @@ class WebWorker:
                 self._execute(job["job_id"])
             finally:
                 lock.release()
+
+    def _idle_wait_seconds(self) -> float:
+        web = self.config.get().web
+        return self._watcher.next_wait(
+            interval=web.auto_sync_interval_seconds,
+            debounce=web.auto_sync_debounce_seconds,
+            default=_IDLE_WAKE_SECONDS,
+            retry_wait=_LOCK_RETRY_SECONDS,
+        )
+
+    def _maybe_enqueue_auto_sync(self) -> bool:
+        cfg = self.config.get()
+        interval = cfg.web.auto_sync_interval_seconds
+        debounce = cfg.web.auto_sync_debounce_seconds
+        if interval <= 0:
+            return False
+        if not self._watcher.check(cfg.vault_path, interval=interval, debounce=debounce):
+            return False
+        from zettel.oplock import lock_holder, lock_path
+
+        if lock_holder(lock_path(cfg)) is not None:
+            return False
+        job_id = self.submit("sync", {"source": "auto"})
+        if job_id:
+            self._watcher.mark_enqueued()
+            logger.info(
+                "Web: alterações externas detectadas no vault; sync automático enfileirado (%s)",
+                job_id,
+            )
+            return True
+        return False
 
     def expire_parked_articles(self) -> int:
         """Release articles parked longer than ``web.article_pause_ttl_hours`` (#317).
@@ -831,6 +869,7 @@ class WebWorker:
         operation = job.get("operation", "")
         # Every run this job opens is linked to it in start_run (#311).
         run_link = current_web_job.set(job_id)
+        pre_sync_snapshot = snapshot_vault(cfg.vault_path) if operation == "sync" else None
         try:
             progress.emit(ProgressEvent("starting", f"Iniciando {operation}."))
             from zettel.config import env_file_path
@@ -917,6 +956,10 @@ class WebWorker:
             for path in (phrase_path, archive_path):
                 if path is not None:
                     path.unlink(missing_ok=True)
+            if succeeded and operation == "sync":
+                self._watcher.reset(cfg.vault_path, baseline=pre_sync_snapshot)
+            elif succeeded and operation == "restore":
+                self._watcher.reset(cfg.vault_path)
             if succeeded and operation == "harvest" and payload.get("review_id"):
                 try:
                     remove_preparation(cfg, payload["review_id"])
@@ -1423,7 +1466,12 @@ def _op_sync(ctx: JobContext) -> dict[str, Any]:
     cfg, db, progress = ctx.cfg, ctx.db, ctx.progress
     from zettel.sync import run_sync_manual
 
-    progress.emit(ProgressEvent("sync", "Sincronizando notas manuais."))
+    message = (
+        "Sincronizando alterações detectadas no vault."
+        if ctx.payload.get("source") == "auto"
+        else "Sincronizando notas manuais."
+    )
+    progress.emit(ProgressEvent("sync", message))
     return {"kind": "sync", **run_sync_manual(cfg, db, lambda: ctx.idx)}
 
 

@@ -21,6 +21,7 @@ data/zettel.db
 data/zettel.lock*
 data/processed/
 data/logs/
+data/syncthing/
 
 vault/*
 vault/.obsidian/*

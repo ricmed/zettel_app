@@ -64,3 +64,11 @@ The user owns the notes even without internet or an LLM. ADR-030 made `sync-manu
 * `zettel/moc_backrefs.py` — backrefs matched by id or file stem
 * `zettel/cli/obsidian.py`, `zettel/cli/manual.py`, `zettel/cli/maintenance.py`
 * `tests/test_obsidian_templates.py`, `tests/test_sync.py`, `tests/test_vault.py`, `tests/test_cli_commands.py`
+
+## Addendum (2026-12-02): external vault synchronization and Syncthing artifact protection (#458, #460)
+
+When the vault is synchronized across devices (Windows/Linux Obsidian ↔ VPS Docker/Coolify via Syncthing sidecar with `PUID=1000`/`PGID=1000`), **only `vault/` is synchronized — never `data/`** (`state.db` and `chroma/` remain exclusive to the host/VPS, preventing binary database corruption and split-brain state).
+
+* **Artifact and archive filtering.** `zettel/vault.py` defines `is_sync_artifact(path)` for Syncthing temporary files (`.syncthing.*`, `~syncthing~*`) and conflict copies (`.sync-conflict-YYYYMMDD-HHMMSS-*`). All vault readers (`sync`, `retention`, `library/book_file`, `library/sources`, `projects`, `new_note`, `gardener`, `purge_source`, `vault_watch`, `vault.sync_source_costs_to_vault`, and `vault_notes_with_malformed_blocks`) skip these artifacts and hidden archive folders (`.stversions/`), and `partition_vault_notes` places conflict copies in `kept` so `init --reset` never deletes them before manual review.
+* **Conflict visibility.** `vault.find_sync_conflicts(vault_path)` scans all vault folders (skipping `.stversions/`, `.stfolder`, `.trash/`, `.obsidian/cache`) and surfaces pending `.sync-conflict-*` files in `zettel doctor`.
+* **Scope boundary for pipeline PDFs.** Manual notes (`origin: manual`) and Estante/Mesa files sync cleanly via `vault/` + `sync-manual`; running full PDF pipelines (`harvest`/`extract`/`connect`) on a local GPU still requires `zettel backup` / `restore` (`.zettelbak`) because pipeline structural tables live in `state.db`.

@@ -184,5 +184,6 @@ A assimetria deliberada de validação entre web e CLI está documentada em [ADR
 ## Ver também
 
 - [Instalação](instalacao.md) — variáveis de ambiente
+- [Sincronização](sincronizacao.md) — Syncthing entre VPS, Windows e Linux com auto-sync
 - [Comandos](cli.md) — o equivalente de cada operação na CLI
 - [Operação](operacao.md) — backup e reconstrução dos dados que a web usa

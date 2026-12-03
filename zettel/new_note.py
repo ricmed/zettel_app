@@ -17,6 +17,7 @@ from zettel.vault import (
     build_literature_chunk_note,
     build_literature_index_note,
     build_source_note,
+    is_sync_artifact,
     literature_chunk_filename,
     literature_index_filename,
     literature_source_dirname,
@@ -124,6 +125,8 @@ def resolve_src_in_vault(
     if not sources_dir.is_dir():
         return None, None
     for candidate in sources_dir.glob("SRC - *.md"):
+        if is_sync_artifact(candidate):
+            continue
         meta, _ = parse_frontmatter(candidate.read_text(encoding="utf-8"))
         sid = str(meta.get("source_id") or "")
         ck = str(meta.get("citekey") or "")
@@ -239,6 +242,8 @@ def next_manual_chunk_index(vault_path: Path, source_id: str, db: Any = None) ->
     folder = vault_path / "20_Literature" / literature_source_dirname(source_id.lstrip("@"))
     if folder.is_dir():
         for path in folder.glob("*.md"):
+            if is_sync_artifact(path):
+                continue
             meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
             value = meta.get("chunk_index") if isinstance(meta, dict) else None
             if isinstance(value, int) and not isinstance(value, bool):

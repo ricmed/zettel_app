@@ -636,6 +636,10 @@ class WebConfig(BaseModel):
     mcp_allow_write: bool = False
     # Catalogo, busca semantica, pergunta, artigo e nota com modelo, para o bot.
     mcp_allow_paid: bool = False
+    # Varre o vault em busca de edições externas (ex.: Syncthing) a cada N segundos
+    # e enfileira um job `sync` após a janela de debounce. 0 desliga o watcher.
+    auto_sync_interval_seconds: float = Field(default=0.0, ge=0)
+    auto_sync_debounce_seconds: float = Field(default=15.0, ge=0)
 
 
 class ObsidianConfig(BaseModel):

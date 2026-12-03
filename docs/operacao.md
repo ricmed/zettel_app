@@ -246,6 +246,7 @@ uv run --no-sync pytest tests/test_web.py tests/test_web_state.py -v
 
 ## Ver também
 
+- [Sincronização do vault](sincronizacao.md) — Syncthing entre VPS, Windows e Linux (apenas `vault/`, nunca `data/`)
 - [Comandos](cli.md) — todas as flags
 - [Configuração](configuracao.md#trocar-o-modelo-de-embedding) — troca de embedding e recalibração
 - [Arquitetura](arquitetura.md) — o que cada store guarda

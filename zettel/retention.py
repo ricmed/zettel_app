@@ -25,6 +25,7 @@ from zettel.vault import (
     PROJECTS_DIR,
     MalformedFrontmatter,
     frontmatter_json,
+    is_sync_artifact,
     parse_frontmatter_strict,
 )
 
@@ -127,7 +128,11 @@ def _markdown(folder: Path, *, nested: bool) -> list[Path]:
     if not folder.is_dir():
         return []
     pattern = "**/*.md" if nested else "*.md"
-    return [path for path in sorted(folder.glob(pattern)) if path.is_file()]
+    return [
+        path
+        for path in sorted(folder.glob(pattern))
+        if path.is_file() and not is_sync_artifact(path)
+    ]
 
 
 def _same_text(stored: str | None, digest: str) -> bool:

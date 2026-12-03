@@ -217,8 +217,15 @@ def _caption_pairs_well_formed(kinds: list[str]) -> bool:
 
 def vault_notes_with_malformed_blocks(vault_path: Path) -> list[tuple[Path, list[str]]]:
     """Every Markdown note under ``vault_path`` with malformed managed blocks."""
+    if not vault_path.is_dir():
+        return []
     found = []
     for path in sorted(vault_path.rglob("*.md")):
+        if not path.is_file() or is_sync_artifact(path):
+            continue
+        rel = path.relative_to(vault_path)
+        if any(part.startswith(".") for part in rel.parts):
+            continue
         names = malformed_managed_blocks(path.read_text(encoding="utf-8", errors="replace"))
         if names:
             found.append((path, names))
@@ -377,6 +384,9 @@ def partition_vault_notes(vault_path: Path) -> tuple[list[Path], list[Path]]:
         if rel.parts[0] == TEMPLATES_DIR or not path.is_file():
             continue
         if any(part.startswith(".") for part in rel.parts):
+            continue
+        if is_sync_artifact(path):
+            kept.append(path)
             continue
         meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
         # A source note keeps the reader's fields. Reset drops the database;
@@ -824,6 +834,8 @@ def sync_source_costs_to_vault(cfg: Any, db: Any, source_id: str) -> bool:
             return False
         path = None
         for candidate in sources_dir.glob("SRC - *.md"):
+            if is_sync_artifact(candidate):
+                continue
             meta, _ = parse_frontmatter(candidate.read_text(encoding="utf-8"))
             if meta.get("source_id") == source_id:
                 path = candidate
@@ -1317,3 +1329,39 @@ def permanent_wikilink(
     if title:
         return f"[[ZTL - {note_id} - {_slug(title)}]]"
     return f"[[ZTL - {note_id}]]"
+
+
+_SYNCTHING_CONFLICT_RE = re.compile(
+    r"\.sync-conflict-\d{8}-\d{6}-[A-Z0-9]+(?:\.[^.]+)?$",
+    re.IGNORECASE,
+)
+
+
+def is_sync_artifact(path: Path) -> bool:
+    """True for Syncthing temporary or conflict files that must not be adopted as notes."""
+    name = path.name
+    return name.startswith((".syncthing.", "~syncthing~")) or bool(
+        _SYNCTHING_CONFLICT_RE.search(name)
+    )
+
+
+_SYNC_IGNORE_DIRS = frozenset({".stversions", ".stfolder", ".trash"})
+
+
+def find_sync_conflicts(vault_path: Path) -> list[Path]:
+    """Return all Syncthing conflict files across the vault, skipping archive/cache dirs."""
+    if not vault_path.is_dir():
+        return []
+    conflicts: list[Path] = []
+    for path in sorted(vault_path.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(vault_path)
+        dirs = rel.parts[:-1]
+        if any(part in _SYNC_IGNORE_DIRS for part in dirs):
+            continue
+        if ".obsidian" in dirs and "cache" in dirs:
+            continue
+        if _SYNCTHING_CONFLICT_RE.search(path.name):
+            conflicts.append(path)
+    return conflicts
