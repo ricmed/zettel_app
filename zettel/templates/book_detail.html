@@ -255,22 +255,19 @@
         <div class="edition-row publish">
           <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher', '') }}"></label>
           <label>Local <input type="text" name="place" value="{{ biblio.get('place', '') }}"></label>
+          <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
+          <button class="button primary" type="submit">Salvar na fonte</button>
         </div>
       </fieldset>
-      <fieldset class="edition-group">
-        <legend>Identificador</legend>
-        <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
-      </fieldset>
-      <button class="button" type="submit">Salvar na fonte</button>
     </form>
+    {% if source %}
+    <dl class="details edition-reference">
+      <dt>Referência ABNT</dt><dd>{{ source.abnt_reference or 'Bibliografia incompleta' }}</dd>
+      <dt>Tipo</dt><dd>{{ document_label or source.document_type or '—' }}</dd>
+      <dt>Paginação</dt><dd>arquivo {{ source.total_pages_file or '—' }}{% if source.content_start_file %} · conteúdo a partir da p. {{ source.content_start_file }}{% if source.content_start_book %} = impressa {{ source.content_start_book }}{% endif %}{% endif %}</dd>
+    </dl>
+    {% endif %}
   </div>
-  {% if source %}
-  <dl class="details edition-reference">
-    <dt>Referência ABNT</dt><dd>{{ source.abnt_reference or 'Bibliografia incompleta' }}</dd>
-    <dt>Tipo</dt><dd>{{ document_label or source.document_type or '—' }}</dd>
-    <dt>Paginação</dt><dd>arquivo {{ source.total_pages_file or '—' }}{% if source.content_start_file %} · conteúdo a partir da p. {{ source.content_start_file }}{% if source.content_start_book %} = impressa {{ source.content_start_book }}{% endif %}{% endif %}</dd>
-  </dl>
-  {% endif %}
   {% if chunks %}
   <details class="edition-chunks"><summary>Chunks da fonte</summary>
     <div class="table-wrap"><table>

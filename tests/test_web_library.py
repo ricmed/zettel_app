@@ -633,8 +633,17 @@ def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
     assert "Salvar na fonte" in panel
     assert "<legend>Edição</legend>" in panel
     assert "<legend>Publicação</legend>" in panel
-    assert "<legend>Identificador</legend>" in panel
+    assert "<legend>Identificador</legend>" not in panel
+    publish = panel.split('<div class="edition-row publish">', 1)[1].split("</div>", 1)[0]
+    assert 'name="publisher"' in publish and 'name="place"' in publish and 'name="isbn"' in publish
+    assert 'class="button primary"' in publish and "Salvar na fonte" in publish
     assert "edition-reference" in panel and "Referência ABNT" in panel
+    assert (
+        panel.split('class="edition-panel"', 1)[1]
+        .split('class="edition-chunks"', 1)[0]
+        .count("edition-reference")
+        == 1
+    )
     assert "Editora, edição e tradutor ficam na nota SRC" in panel
     chunks = panel.split('<details class="edition-chunks">', 1)[1].split("</details>", 1)[0]
     assert chunks.startswith("<summary>Chunks da fonte</summary>")
