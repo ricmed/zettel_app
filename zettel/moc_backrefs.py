@@ -61,30 +61,30 @@ def _link_references_moc(line: str, moc_id: str, stem: str | None = None) -> boo
     return moc_id in line or bool(stem and f"[[{stem}]]" in line)
 
 
-def _add_moc_link_to_note(note_path: Path, link_line: str, *, vault_timezone: str) -> None:
+def _add_moc_link_to_note(note_path: Path, link_line: str, *, vault_timezone: str) -> bool:
     content = note_path.read_text(encoding="utf-8")
     existing = read_managed_block(content, MOC_BACKREFS_BLOCK)
     if existing and link_line.strip() in existing:
-        return
+        return False
     inner = f"{existing}\n{link_line}".strip() if existing else link_line
-    safe_update_managed_blocks(
+    return safe_update_managed_blocks(
         note_path, {MOC_BACKREFS_BLOCK: inner}, vault_timezone=vault_timezone
     )
 
 
 def _remove_moc_link_from_note(
     note_path: Path, moc_id: str, *, vault_timezone: str, stem: str | None = None
-) -> None:
+) -> bool:
     content = note_path.read_text(encoding="utf-8")
     existing = read_managed_block(content, MOC_BACKREFS_BLOCK)
     if not existing:
-        return
+        return False
     lines = [
         line
         for line in existing.splitlines()
         if line.strip() and not _link_references_moc(line, moc_id, stem)
     ]
-    safe_update_managed_blocks(
+    return safe_update_managed_blocks(
         note_path, {MOC_BACKREFS_BLOCK: "\n".join(lines)}, vault_timezone=vault_timezone
     )
 
@@ -99,31 +99,36 @@ def sync_moc_backrefs(
     vault: Path | None = None,
     previous_body: str | None = None,
     new_body: str | None = None,
-) -> None:
-    """Update permanent-note backref blocks after a MOC is written or changed."""
+) -> list[Path]:
+    """Update permanent-note backref blocks after a MOC is written or changed.
+
+    Returns the note files that were written.
+    """
     path = Path(moc_path)
     if new_body is None:
         if not path.is_file():
-            return
+            return []
         _, new_body = parse_frontmatter(path.read_text(encoding="utf-8"))
 
     new_ids = extract_note_ids_from_moc_body(new_body or "")
     old_ids = extract_note_ids_from_moc_body(previous_body or "") if previous_body else set()
     link_line = moc_link_line(moc_id, moc_topic, path=path)
+    written: list[Path] = []
 
     for note_id in old_ids - new_ids:
         note_path = _note_path_from_db(db, note_id, vault)
-        if note_path:
-            _remove_moc_link_from_note(
-                note_path, moc_id, vault_timezone=vault_timezone, stem=path.stem
-            )
+        if note_path and _remove_moc_link_from_note(
+            note_path, moc_id, vault_timezone=vault_timezone, stem=path.stem
+        ):
+            written.append(note_path)
 
     for note_id in new_ids - old_ids:
         note_path = _note_path_from_db(db, note_id, vault)
-        if note_path:
-            _add_moc_link_to_note(note_path, link_line, vault_timezone=vault_timezone)
+        if note_path and _add_moc_link_to_note(note_path, link_line, vault_timezone=vault_timezone):
+            written.append(note_path)
 
     _sync_moc_topic_index(db, moc_id, new_ids)
+    return written
 
 
 def _sync_moc_topic_index(db: StateDB, moc_id: str, note_ids: set[str]) -> None:

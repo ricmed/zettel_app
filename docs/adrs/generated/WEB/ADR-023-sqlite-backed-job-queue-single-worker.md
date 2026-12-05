@@ -91,3 +91,11 @@ When external file synchronization (e.g., Syncthing) delivers offline edits into
 
 * **No broker and no busy-loop.** Before enqueueing, the worker checks `oplock.lock_holder(lock_path(cfg))` and defers if a CLI or request writer holds `data/zettel.lock`, sleeping `retry_wait=_LOCK_RETRY_SECONDS` (`2.0` s) instead of tight-polling.
 * **Conservative reset policy.** The baseline resets on worker startup and after `sync` or `restore` completes (`WebWorker._execute`). For `sync`, it adopts the pre-sync snapshot captured right before `run_sync_manual` begins (preserving any external edit that arrives while `sync` is running, with idempotent writers guaranteeing convergence without loops); for `restore`, it adopts the post-restore snapshot. Online writes run a conservative follow-up `sync` (`retention.flush`) so concurrent external edits are never dropped.
+
+## Addendum (2026-12-05): mtime touch is not an edit (#477)
+
+`VaultWatcher` still polls `(mtime_ns, size)`. A stat change enqueues `sync` only when the SHA-256 of the file bytes differs from the hash stored for the baseline. The same bytes with a new mtime update the baseline and do not start the debounce. The full vault is hashed when the worker starts and the hash map is empty. Later polls `stat` every file and hash only the paths whose stat changed. What the baseline contains after `sync` is #478.
+
+## Addendum (2026-12-05): sync writes are not a new edit (#478)
+
+After a successful `sync`, `absorb_sync_writes` builds the next baseline from the post-sync snapshot and the paths in `run_sync_manual`'s `vault_writes`. A path the sync wrote takes its post-sync stat, so that write does not enqueue another run. A path whose stat changed during the run and that the sync did not write is left out of the baseline, so the next check still sees it. A path that disappeared without the sync deleting it stays at the pre-sync stat, so the removal is still seen. `restore` still adopts the post-restore snapshot.

@@ -655,6 +655,93 @@ def test_rebuild_auto_backlinks_uses_current_stem(tmp_path):
         db.close()
 
 
+def test_rebuild_auto_backlinks_keeps_existing_line_over_placeholder(tmp_path):
+    from zettel.connector.links import WIKILINK_MANUAL_DESCRIPTION
+
+    db = StateDB(tmp_path / "s.db")
+    try:
+        target = tmp_path / "ZTL - TGT - alvo.md"
+        source = tmp_path / "ZTL - SRC - origem.md"
+        _write_note(target, "## Conexoes\n")
+        _write_note(source, "## Conexoes\n")
+        db.upsert_note("TGT", "@S", str(target), "Alvo", body="x")
+        db.upsert_note("SRC", "@S", str(source), "Origem", body="x")
+        db.upsert_note_connection(
+            "SRC", "TGT", "related", WIKILINK_MANUAL_DESCRIPTION, origin="manual"
+        )
+        from zettel.vault import safe_update_managed_blocks
+
+        safe_update_managed_blocks(
+            target,
+            {"auto-backlinks": ("- [[ZTL - SRC - origem]] (exemplificado por) -- Frase que fica.")},
+        )
+        before = target.read_bytes()
+        assert rebuild_auto_backlinks(db, "TGT") is False
+        text = target.read_text(encoding="utf-8")
+        assert target.read_bytes() == before
+        assert "Frase que fica." in text
+        assert "wikilink manual" not in text
+    finally:
+        db.close()
+
+
+def test_rebuild_auto_backlinks_same_lines_in_another_order_are_not_rewritten(tmp_path):
+    db = StateDB(tmp_path / "s.db")
+    try:
+        target = tmp_path / "ZTL - TGT - alvo.md"
+        _write_note(target, "## Conexoes\n")
+        db.upsert_note("TGT", "@S", str(target), "Alvo", body="x")
+        for note_id, slug, sentence in (
+            ("AAA", "a", "um"),
+            ("BBB", "b", "dois"),
+        ):
+            path = tmp_path / f"ZTL - {note_id} - {slug}.md"
+            _write_note(path, "## Conexoes\n")
+            db.upsert_note(note_id, "@S", str(path), slug, body="x")
+            db.upsert_note_connection(note_id, "TGT", "related", sentence)
+        from zettel.vault import safe_update_managed_blocks
+
+        safe_update_managed_blocks(
+            target,
+            {
+                "auto-backlinks": "\n".join(
+                    [
+                        "- [[ZTL - BBB - b]] (relacionado) -- dois",
+                        "- [[ZTL - AAA - a]] (relacionado) -- um",
+                    ]
+                )
+            },
+        )
+        before = target.read_bytes()
+        assert rebuild_auto_backlinks(db, "TGT") is False
+        assert target.read_bytes() == before
+    finally:
+        db.close()
+
+
+def test_rebuild_auto_backlinks_adds_manual_edge_without_placeholder(tmp_path):
+    from zettel.connector.links import WIKILINK_MANUAL_DESCRIPTION
+
+    db = StateDB(tmp_path / "s.db")
+    try:
+        target = tmp_path / "ZTL - TGT - alvo.md"
+        source = tmp_path / "ZTL - SRC - origem.md"
+        _write_note(target, "## Conexoes\n")
+        _write_note(source, "## Conexoes\n")
+        db.upsert_note("TGT", "@S", str(target), "Alvo", body="x")
+        db.upsert_note("SRC", "@S", str(source), "Origem", body="x")
+        db.upsert_note_connection(
+            "SRC", "TGT", "related", WIKILINK_MANUAL_DESCRIPTION, origin="manual"
+        )
+        assert rebuild_auto_backlinks(db, "TGT") is True
+        block = read_managed_block(target.read_text(encoding="utf-8"), "auto-backlinks")
+        assert "SRC" in block
+        assert "relacionado" in block
+        assert "wikilink manual" not in block
+    finally:
+        db.close()
+
+
 def test_persist_and_backlink_writes_inverse_on_target(tmp_path):
     from zettel.config import AppConfig
 
