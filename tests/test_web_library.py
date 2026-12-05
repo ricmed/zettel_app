@@ -698,7 +698,11 @@ def test_reflective_reading_note_form_shares_rows(web_client):
     head = form.split('class="reading-note-head"', 1)[1].split("</div>", 1)[0]
     assert head.index('name="topic"') < head.index('name="page"') < head.index("reflection_kind")
     body = form.split('class="reading-note-body three"', 1)[1].split("</div>", 1)[0]
-    assert body.index('name="characters"') < body.index('name="excerpt"') < body.index('name="candidate"')
+    assert (
+        body.index('name="characters"')
+        < body.index('name="excerpt"')
+        < body.index('name="candidate"')
+    )
     assert body.count('rows="3"') == 3
     pair = form.split('class="reading-note-body two"', 1)[1].split("</div>", 1)[0]
     assert pair.index('name="reflection"') < pair.index('name="analogy"')
