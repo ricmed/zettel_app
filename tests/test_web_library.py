@@ -607,6 +607,41 @@ def test_book_head_actions_keep_status_beside_its_button(web_client):
     assert "<small" not in actions
 
 
+def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
+    from zettel.state.db import StateDB
+
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, isbn="9788533302273")
+    monkeypatch.setattr(
+        StateDB,
+        "get_chunks_for_source",
+        lambda self, source_id: [{"chunk_index": 3, "page_in_book": 12, "status": "pending"}],
+    )
+    page = client.get(f"/books/{book_id}").text
+    assert "<h2>Capa</h2>" not in page
+    assert "<h2>Bibliografia</h2>" not in page
+    panel = page.split('id="bibliografia"', 1)[1].split('id="metadados"', 1)[0]
+    assert panel.count("<form") == 3
+    assert panel.count('name="csrf"') == 3
+    assert panel.count('name="version"') == 3
+    assert 'id="capa"' in panel
+    assert panel.index('id="capa"') < panel.index('value="bibliography"')
+    for action in ("cover", "cover-isbn", "bibliography"):
+        assert panel.count(f'value="{action}"') == 1
+    assert "Enviar capa" in panel and "Buscar capa pelo ISBN" in panel
+    assert "Salvar na fonte" in panel
+    assert "<legend>Edição</legend>" in panel
+    assert "<legend>Publicação</legend>" in panel
+    assert "<legend>Identificador</legend>" in panel
+    assert "edition-reference" in panel and "Referência ABNT" in panel
+    assert "Editora, edição e tradutor ficam na nota SRC" in panel
+    chunks = panel.split('<details class="edition-chunks">', 1)[1].split("</details>", 1)[0]
+    assert chunks.startswith("<summary>Chunks da fonte</summary>")
+    assert '<details class="edition-chunks" open' not in panel
+    assert "<td>3</td>" in chunks
+
+
 def test_online_lookup_off_opens_the_form_directly(web_client):
     client, _ = web_client
     csrf = login(client)

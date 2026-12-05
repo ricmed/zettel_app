@@ -222,55 +222,64 @@
   </details>
 </section>
 
-<div class="grid-2">
-<section class="panel" id="capa">
-  <h2>Capa</h2>
-  <form method="post" action="/books/{{ book.source_id }}" enctype="multipart/form-data" class="inline-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover">
-    <input type="file" name="images" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" aria-label="Imagem da capa">
-    <button class="button" type="submit">Enviar capa</button>
-  </form>
-  {% if online_lookup and m.isbn %}
-  <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover-isbn"><input type="hidden" name="isbn" value="{{ m.isbn }}">
-    <button class="button" type="submit">Buscar capa pelo ISBN</button>
-  </form>
-  <small class="muted">Capas da <a href="{{ open_library_home }}" rel="noopener">Open Library</a>.</small>
-  {% endif %}
-</section>
-
 <section class="panel" id="bibliografia">
-  <h2>Bibliografia</h2>
-  <p class="muted">Editora, edição e tradutor ficam na nota SRC da fonte, que é o que as citações usam.</p>
-  <form method="post" action="/books/{{ book.source_id }}" class="book-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="bibliography">
-    <div class="form-row">
-      <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher', '') }}"></label>
-      <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition', '') }}"></label>
-      <label>Ano desta edição <input type="number" name="year" value="{{ source.year if source and source.year else '' }}"></label>
+  <div class="edition-title"><h2>Capa e bibliografia</h2><details class="inline-help"><summary aria-label="Como funciona">?</summary><div><p>Editora, edição e tradutor ficam na nota SRC da fonte, que é o que as citações usam.</p></div></details></div>
+  <div class="edition-panel">
+    <div class="edition-cover" id="capa">
+      {% if cover_url %}<img src="{{ cover_url }}" alt="Capa de {{ book.title }}">{% else %}<span class="shelf-cover-blank">{{ book.title }}</span>{% endif %}
+      <form method="post" action="/books/{{ book.source_id }}" enctype="multipart/form-data" class="inline-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover">
+        <input type="file" name="images" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" aria-label="Imagem da capa">
+        <button class="button" type="submit">Enviar capa</button>
+      </form>
+      {% if online_lookup and m.isbn %}
+      <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover-isbn"><input type="hidden" name="isbn" value="{{ m.isbn }}">
+        <button class="button" type="submit">Buscar capa pelo ISBN</button>
+      </form>
+      <small class="muted">Capas da <a href="{{ open_library_home }}" rel="noopener">Open Library</a>.</small>
+      {% endif %}
     </div>
-    <div class="form-row">
-      <label>Local <input type="text" name="place" value="{{ biblio.get('place', '') }}"></label>
-      <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator', '') }}"></label>
-      <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
-    </div>
-    <button class="button" type="submit">Salvar na fonte</button>
-  </form>
+    <form method="post" action="/books/{{ book.source_id }}" class="book-form edition-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="bibliography">
+      <fieldset class="edition-group">
+        <legend>Edição</legend>
+        <div class="edition-row edition">
+          <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition', '') }}"></label>
+          <label>Ano desta edição <input type="number" name="year" value="{{ source.year if source and source.year else '' }}"></label>
+          <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator', '') }}"></label>
+        </div>
+      </fieldset>
+      <fieldset class="edition-group">
+        <legend>Publicação</legend>
+        <div class="edition-row publish">
+          <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher', '') }}"></label>
+          <label>Local <input type="text" name="place" value="{{ biblio.get('place', '') }}"></label>
+        </div>
+      </fieldset>
+      <fieldset class="edition-group">
+        <legend>Identificador</legend>
+        <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
+      </fieldset>
+      <button class="button" type="submit">Salvar na fonte</button>
+    </form>
+  </div>
   {% if source %}
-  <dl class="details">
+  <dl class="details edition-reference">
     <dt>Referência ABNT</dt><dd>{{ source.abnt_reference or 'Bibliografia incompleta' }}</dd>
     <dt>Tipo</dt><dd>{{ document_label or source.document_type or '—' }}</dd>
     <dt>Paginação</dt><dd>arquivo {{ source.total_pages_file or '—' }}{% if source.content_start_file %} · conteúdo a partir da p. {{ source.content_start_file }}{% if source.content_start_book %} = impressa {{ source.content_start_book }}{% endif %}{% endif %}</dd>
   </dl>
   {% endif %}
   {% if chunks %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Chunk</th><th>Página</th><th>Status</th></tr></thead>
-    <tbody>{% for c in chunks %}<tr><td>{{ c.chunk_index }}</td><td>{{ c.page_in_book or '—' }}</td><td>{{ c.status }}</td></tr>{% endfor %}</tbody>
-  </table></div>
+  <details class="edition-chunks"><summary>Chunks da fonte</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Chunk</th><th>Página</th><th>Status</th></tr></thead>
+      <tbody>{% for c in chunks %}<tr><td>{{ c.chunk_index }}</td><td>{{ c.page_in_book or '—' }}</td><td>{{ c.status }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
   {% endif %}
 </section>
-</div>
 
 <section class="panel" id="metadados">
   <details><summary><h2 class="inline-heading">Editar metadados</h2></summary>
