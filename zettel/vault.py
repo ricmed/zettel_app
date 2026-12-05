@@ -297,7 +297,7 @@ def safe_write_note(path: Path, metadata: dict[str, Any], body: str) -> None:
     """Write a note file, creating directories as needed."""
     path.parent.mkdir(parents=True, exist_ok=True)
     content = compose_note(metadata, body)
-    path.write_text(content, encoding="utf-8")
+    path.write_text(content, encoding="utf-8", newline="\n")
     logger.debug("Nota salva: %s", path)
 
 
@@ -332,7 +332,7 @@ def safe_update_managed_blocks(
     if meta:
         meta["updated_at"] = now_vault_iso(vault_timezone)
         content = compose_note(meta, body)
-    path.write_text(content, encoding="utf-8")
+    path.write_text(content, encoding="utf-8", newline="\n")
     logger.debug("Blocos gerenciados atualizados em: %s", path)
 
 
@@ -1365,3 +1365,59 @@ def find_sync_conflicts(vault_path: Path) -> list[Path]:
         if _SYNCTHING_CONFLICT_RE.search(path.name):
             conflicts.append(path)
     return conflicts
+
+
+_UPDATED_AT_LINE = re.compile(r"^updated_at:.*(?:\n|$)", re.MULTILINE)
+
+
+def conflict_canonical_path(path: Path) -> Path | None:
+    """The sibling a Syncthing conflict copy was made from, or ``None``."""
+    match = _SYNCTHING_CONFLICT_RE.search(path.name)
+    if match is None:
+        return None
+    return path.with_name(path.name[: match.start()] + path.suffix)
+
+
+def _conflict_compare_text(path: Path) -> str | None:
+    """File text with folded newlines and ``updated_at`` removed. ``None`` if unreadable."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    text = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").decode("utf-8", errors="replace")
+    return _UPDATED_AT_LINE.sub("", text)
+
+
+def discard_identical_sync_conflicts(vault_path: Path) -> dict[str, list[Path]]:
+    """Delete conflict copies that repeat the canonical file.
+
+    A copy goes when its sibling exists and the text matches after folding
+    CRLF and dropping ``updated_at``. A copy under ``.obsidian/`` goes whenever
+    the canonical file exists: that tree is per-device state. A copy with any
+    other difference, or with no sibling, stays. ``init --reset`` does not call
+    this.
+
+    Returns ``removed`` and ``kept`` paths, both sorted.
+    """
+    removed: list[Path] = []
+    kept: list[Path] = []
+    root = Path(vault_path)
+    for path in find_sync_conflicts(root):
+        canonical = conflict_canonical_path(path)
+        if canonical is None or not canonical.is_file():
+            kept.append(path)
+            continue
+        in_obsidian = ".obsidian" in path.relative_to(root).parts
+        if not in_obsidian:
+            copy_text = _conflict_compare_text(path)
+            original_text = _conflict_compare_text(canonical)
+            if copy_text is None or original_text is None or copy_text != original_text:
+                kept.append(path)
+                continue
+        try:
+            path.unlink()
+        except OSError:
+            kept.append(path)
+            continue
+        removed.append(path)
+    return {"removed": removed, "kept": kept}

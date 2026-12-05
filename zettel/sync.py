@@ -39,6 +39,7 @@ from zettel.vault import (
     ZTL_LINK_RE,
     MalformedFrontmatter,
     _block_pattern,
+    discard_identical_sync_conflicts,
     frontmatter_json,
     is_sync_artifact,
     parse_frontmatter,
@@ -182,6 +183,20 @@ def _sync_all(cfg: AppConfig, db: StateDB, vectors: _Vectors, *, prune: bool) ->
     }
     failures: list[dict[str, str]] = []
     run = _Run()
+    conflicts = discard_identical_sync_conflicts(cfg.vault_path)
+    stats["conflicts_removed"] = len(conflicts["removed"])
+    stats["conflicts_kept"] = len(conflicts["kept"])
+    if conflicts["removed"]:
+        logger.info(
+            "Sync manual: %d cópia(s) de conflito idêntica(s) removida(s)",
+            len(conflicts["removed"]),
+        )
+    if conflicts["kept"]:
+        logger.warning(
+            "Sync manual: %d artefato(s) de sincronização mantido(s): %s",
+            len(conflicts["kept"]),
+            ", ".join(path.name for path in conflicts["kept"]),
+        )
 
     dirs_to_scan = [
         (cfg.vault_path / "10_Sources", "source", "sources"),
@@ -200,7 +215,6 @@ def _sync_all(cfg: AppConfig, db: StateDB, vectors: _Vectors, *, prune: bool) ->
             if not md_file.is_file():
                 continue
             if is_sync_artifact(md_file):
-                logger.warning("Sync manual: ignorando artefato de sincronização %s", md_file.name)
                 continue
             try:
                 result = _sync_single_note(cfg, db, vectors, md_file, note_type, run)
@@ -296,7 +310,7 @@ def repair_permanent_links(
         content = path.read_text(encoding="utf-8")
         rewritten = rewrite_bare_permanent_wikilinks(content, lookup_path)
         if rewritten != content:
-            path.write_text(rewritten, encoding="utf-8")
+            path.write_text(rewritten, encoding="utf-8", newline="\n")
             meta, body = parse_frontmatter(rewritten)
             embeddable = extract_embeddable_text(body)
             semantic_checksum = sha256_hex(normalize_text_for_hash(embeddable))
@@ -1095,4 +1109,4 @@ def _rewrite_frontmatter(file_path: Path, meta: dict, body: str) -> None:
     from zettel.vault import compose_note
 
     content = compose_note(meta, body)
-    file_path.write_text(content, encoding="utf-8")
+    file_path.write_text(content, encoding="utf-8", newline="\n")

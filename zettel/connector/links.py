@@ -731,7 +731,7 @@ def sync_connections_section(
     if meta:
         meta["updated_at"] = now_vault_iso(vault_timezone)
         rewritten = compose_note(meta, body)
-    path.write_text(rewritten, encoding="utf-8")
+    path.write_text(rewritten, encoding="utf-8", newline="\n")
     return True
 
 
@@ -749,7 +749,7 @@ def sync_corroborates_section(
     if meta:
         meta["updated_at"] = now_vault_iso(vault_timezone)
         rewritten = compose_note(meta, body)
-    path.write_text(rewritten, encoding="utf-8")
+    path.write_text(rewritten, encoding="utf-8", newline="\n")
     return True
 
 

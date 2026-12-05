@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import time
 from pathlib import Path
 
@@ -18,9 +20,12 @@ from zettel.retention import flush as flush_retention
 from zettel.state import StateDB
 from zettel.sync import run_sync_manual
 from zettel.vault import (
+    discard_identical_sync_conflicts,
     find_sync_conflicts,
     is_sync_artifact,
     partition_vault_notes,
+    safe_update_managed_blocks,
+    safe_write_note,
     vault_notes_with_malformed_blocks,
 )
 from zettel.vault_watch import VaultWatcher, snapshot_vault
@@ -210,6 +215,109 @@ def test_vault_watcher_debounces_and_resets(tmp_path: Path):
     assert not watcher.check(vault, interval=10.0, debounce=15.0)
     now[0] = 85.0
     assert watcher.check(vault, interval=10.0, debounce=15.0)
+
+
+def test_vault_watcher_ignores_mtime_touch_and_sees_a_byte_change(tmp_path: Path):
+    vault = tmp_path / "vault"
+    perm = vault / "30_Permanent"
+    perm.mkdir(parents=True)
+    note = perm / "ZTL - 01ABC - real.md"
+    note.write_text("---\ntitle: A\n---\n\nCorpo\n", encoding="utf-8", newline="\n")
+    now = [0.0]
+    watcher = VaultWatcher(clock=lambda: now[0])
+    watcher.reset(vault)
+
+    os.utime(note, ns=(1_000_000_000, 1_000_000_000))
+    now[0] = 10.0
+    assert not watcher.check(vault, interval=10.0, debounce=15.0)
+    now[0] = 30.0
+    assert not watcher.check(vault, interval=10.0, debounce=15.0)
+
+    note.write_text("---\ntitle: A\n---\n\nCorpo editado\n", encoding="utf-8", newline="\n")
+    now[0] = 40.0
+    assert not watcher.check(vault, interval=10.0, debounce=15.0)
+    now[0] = 55.0
+    assert watcher.check(vault, interval=10.0, debounce=15.0)
+
+
+def test_sync_removes_identical_conflict_and_warns_once(tmp_path: Path, caplog):
+    vault = tmp_path / "vault"
+    perm = vault / "30_Permanent"
+    perm.mkdir(parents=True)
+    (vault / ".obsidian").mkdir()
+    cfg = AppConfig(vault_path=vault, state_db_path=tmp_path / "state.db")
+    note_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    suffix = ".sync-conflict-20261202-170000-ABCDEFG"
+    text = (
+        "---\n"
+        "type: permanent\n"
+        f"note_id: {note_id}\n"
+        "origin: manual\n"
+        "title: Nota\n"
+        "updated_at: '2026-12-01T00:00:00-03:00'\n"
+        "---\n"
+        "\n"
+        "Corpo.\n"
+    )
+    real = perm / f"ZTL - {note_id} - nota.md"
+    real.write_bytes(text.encode())
+    identical = perm / f"ZTL - {note_id} - nota{suffix}.md"
+    identical.write_bytes(text.replace("2026-12-01", "2026-11-01").replace("\n", "\r\n").encode())
+    other_id = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+    other_text = text.replace(note_id, other_id).replace("title: Nota", "title: Outra")
+    other = perm / f"ZTL - {other_id} - outra.md"
+    other.write_bytes(other_text.encode())
+    different = perm / f"ZTL - {other_id} - outra{suffix}.md"
+    different.write_text(other_text + "Frase que só a cópia tem.\n", encoding="utf-8", newline="\n")
+    (vault / ".obsidian" / "workspace.json").write_text("{}\n", encoding="utf-8", newline="\n")
+    workspace_conflict = vault / ".obsidian" / f"workspace{suffix}.json"
+    workspace_conflict.write_text('{"lado": "outro"}\n', encoding="utf-8", newline="\n")
+
+    caplog.set_level(logging.WARNING, logger="zettel.sync")
+    db = StateDB(cfg.state_db_path)
+    try:
+        stats = run_sync_manual(cfg, db, FakeVectorIndex())
+    finally:
+        db.close()
+
+    assert stats["conflicts_removed"] == 2
+    assert stats["conflicts_kept"] == 1
+    assert not identical.exists()
+    assert not workspace_conflict.exists()
+    assert (vault / ".obsidian" / "workspace.json").is_file()
+    assert different.is_file()
+    assert real.is_file()
+    warnings = [rec.message for rec in caplog.records if "artefato" in rec.message]
+    assert warnings == [f"Sync manual: 1 artefato(s) de sincronização mantido(s): {different.name}"]
+    kept = discard_identical_sync_conflicts(vault)
+    assert kept["removed"] == []
+    assert kept["kept"] == [different]
+
+
+def test_vault_writes_on_the_sync_path_use_lf(tmp_path: Path):
+    from zettel.connector.links import sync_connections_section
+
+    path = tmp_path / "nota.md"
+    safe_write_note(path, {"title": "Nota", "updated_at": "2026-01-01T00:00:00-03:00"}, "Corpo\n")
+    assert b"\r\n" not in path.read_bytes()
+    safe_update_managed_blocks(path, {"auto-connections": "- [[Outra]]"})
+    assert b"\r\n" not in path.read_bytes()
+
+    linked = tmp_path / "ligacoes.md"
+    linked.write_text(
+        "---\n"
+        "title: A\n"
+        "updated_at: '2026-01-01T00:00:00-03:00'\n"
+        "---\n"
+        "\n"
+        "## Conexões\n"
+        "\n"
+        "- [[Velha]]\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert sync_connections_section(linked, ["- [[Nova]]"])
+    assert b"\r\n" not in linked.read_bytes()
 
 
 def test_web_worker_auto_syncs_new_manual_note_once(tmp_path: Path, monkeypatch):
