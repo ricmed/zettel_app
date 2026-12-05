@@ -104,3 +104,7 @@ The checksum used to be written, and committed, before any chunk of that chapter
 ## Addendum (2026-10-18): the vision cache key is a full LLM call checksum (issue #258)
 
 Image description now uses `compute_llm_call_checksum` (provider, temperature, `top_p`, thinking), with the image checksum in the chunk slot and the context snippet in the RAG slot. A provider change with the same model name no longer replays the old description. Existing vision cache rows miss once. `concept_id` (issue #263) puts `chunk_id` in the prefix (`{chunk_id}::concept::{8 hex}`) so the 32-bit suffix is only unique inside one chunk. Ids change; there is no migration.
+
+## Addendum (2026-12-05): the cache row keeps the key, not the prompt
+
+Recorded here when the figure left `CLAUDE.md` (#465). `llm_cache.request_json` holds only `{phase, model, prompt_checksum}` (`StateDB.cache_llm_response`). The checksum is the key; nothing reads the prompt back, and storing the full system prompt on every row took 76 of 138 MB of a two-book `state.db`.
