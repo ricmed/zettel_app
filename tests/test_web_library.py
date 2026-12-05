@@ -103,6 +103,17 @@ def test_shelf_filter_chrome_and_no_finish_column(web_client):
     assert 'class="heading-actions shelf-heading-actions"' in page
     assert 'class="button shelf-panel" href="/books/dashboard">Painel de leituras →</a>' in page
     assert 'href="/books?layout=table">Limpar</a>' in page
+    assert 'action="/books#resultados"' in page
+    assert 'href="/books?status=lendo&amp;layout=table#resultados"' in page
+    assert 'id="resultados"' in page
+    assert '<script src="/static/shelf.js"' in page
+    filters = page.split('class="shelf-filters"', 1)[1].split("</form>", 1)[0]
+    assert '<select name="sort">' not in filters
+    assert 'name="sort" value="code"' in filters
+    bar = page.split('id="shelf-sort"', 1)[1].split("</form>", 1)[0]
+    assert '<select name="sort">' in bar
+    assert "Ordenar" in bar
+    assert "requestSubmit" in client.get("/static/shelf.js").text
     assert "<th>Término</th>" not in page
     assert 'value="finished"' in page
     form, _, rest = page.partition("</form>")
@@ -127,7 +138,9 @@ def test_shelf_pages_ten_at_a_time(web_client, layout):
     assert "Tomo 01" in second
     assert "Tomo 11" not in second
     assert "Página 2 de 2" in second
-    assert "sort=code&amp;layout=gallery&amp;pagina=2" in second
+    assert "sort=code&amp;layout=gallery&amp;pagina=2#resultados" in second
+    sort_form = second.split('id="shelf-sort"', 1)[1].split("</form>", 1)[0]
+    assert "pagina" not in sort_form
     clamped = client.get("/books", params={**params, "pagina": "99"}).text
     assert "Tomo 01" in clamped
     assert "Página 2 de 2" in clamped

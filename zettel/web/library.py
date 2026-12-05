@@ -175,9 +175,11 @@ def _page_slice(
     return rows[start : start + page_size], current, pages
 
 
-def _kept_query(request: Request) -> list[tuple[str, str]]:
+def _kept_query(request: Request, *, skip: frozenset[str] = frozenset()) -> list[tuple[str, str]]:
     return [
-        (key, request.query_params[key]) for key in _LISTING_KEYS if request.query_params.get(key)
+        (key, request.query_params[key])
+        for key in _LISTING_KEYS
+        if key not in skip and request.query_params.get(key)
     ]
 
 
@@ -185,7 +187,7 @@ def _shelf_href(kept: list[tuple[str, str]], *, layout: str, page: int) -> str:
     params = [*kept, ("layout", layout)]
     if page > 1:
         params.append(("pagina", str(page)))
-    return "/books?" + urlencode(params)
+    return "/books?" + urlencode(params) + "#resultados"
 
 
 def _extra_genres(blobs: list[str]) -> list[str]:
@@ -242,6 +244,7 @@ def books_list(request: Request):
         for s in STATUSES
     ]
     kept = _kept_query(request)
+    sort_fields = _kept_query(request, skip=frozenset({"sort"}))
     page_for_links = current if listing else 1
     layout_links = [
         {
@@ -283,6 +286,7 @@ def books_list(request: Request):
         type_labels=_type_labels(cfg),
         this_year=_today(cfg).year,
         reading_years=reading_years,
+        sort_fields=sort_fields,
     )
 
 

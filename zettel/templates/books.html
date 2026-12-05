@@ -22,15 +22,15 @@
   <div class="shelf-presets">
     <span class="eyebrow">Filtros prontos</span>
     <nav class="shelf-views" aria-label="Filtros prontos">
-      <a href="/books?status=lendo&amp;layout={{ layout }}">Lendo agora</a>
-      <a href="/books?year={{ this_year }}&amp;sort=finished&amp;layout={{ layout }}">Lidos em {{ this_year }}</a>
-      <a href="/books?status=quero_ler&amp;layout={{ layout }}">Quero ler</a>
-      <a href="/books?sort=score&amp;min_score=4.5&amp;layout={{ layout }}">Mais bem avaliados</a>
-      <a href="/books?favorite=1&amp;layout={{ layout }}">Favoritos</a>
-      <a href="/books?reading_mode=reflexao&amp;layout={{ layout }}">Leitura reflexiva</a>
+      <a href="/books?status=lendo&amp;layout={{ layout }}#resultados">Lendo agora</a>
+      <a href="/books?year={{ this_year }}&amp;sort=finished&amp;layout={{ layout }}#resultados">Lidos em {{ this_year }}</a>
+      <a href="/books?status=quero_ler&amp;layout={{ layout }}#resultados">Quero ler</a>
+      <a href="/books?sort=score&amp;min_score=4.5&amp;layout={{ layout }}#resultados">Mais bem avaliados</a>
+      <a href="/books?favorite=1&amp;layout={{ layout }}#resultados">Favoritos</a>
+      <a href="/books?reading_mode=reflexao&amp;layout={{ layout }}#resultados">Leitura reflexiva</a>
     </nav>
   </div>
-  <form method="get" action="/books" class="shelf-filters">
+  <form method="get" action="/books#resultados" class="shelf-filters">
     <label>Buscar <input type="search" name="q" value="{{ f.query }}" placeholder="título, autor ou código"></label>
     <label>Status <select name="status"><option value="">todos</option>{% for k, v in status_labels.items() %}<option value="{{ k }}" {% if f.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
     <label>Gênero <select name="genre"><option value="">todos</option>{% for label, names in genre_groups %}<optgroup label="{{ label }}">{% for g in names %}<option {% if f.genre == g %}selected{% endif %}>{{ g }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
@@ -40,7 +40,7 @@
     <label>País <input type="text" name="country" value="{{ f.country }}" size="10"></label>
     <label>Lido em <select name="year"><option value="">todos</option>{% for y in reading_years %}<option value="{{ y }}" {% if f.year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}{% if f.year and f.year not in reading_years %}<option value="{{ f.year }}" selected>{{ f.year }}</option>{% endif %}</select></label>
     <label>Nota mín. <input type="number" name="min_score" value="{{ f.min_score or '' }}" step="0.5" min="0" max="10"></label>
-    <label>Ordem <select name="sort">{% for k, v in sorts.items() %}<option value="{{ k }}" {% if f.sort == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <input type="hidden" name="sort" value="{{ f.sort }}">
     <input type="hidden" name="layout" value="{{ layout }}">
     <div class="shelf-filter-actions">
       <button class="button primary" type="submit">Filtrar</button>
@@ -48,8 +48,9 @@
     </div>
   </form>
 </section>
-<section class="shelf-results">
+<section class="shelf-results" id="resultados" tabindex="-1">
   <div class="shelf-layouts" role="tablist">{% for link in layout_links %}<a role="tab" class="{% if link.active %}active{% endif %}" href="{{ link.href }}" {% if link.active %}aria-selected="true"{% endif %}>{{ link.label }}</a>{% endfor %}
+    <form method="get" action="/books#resultados" class="shelf-sort" id="shelf-sort">{% for key, value in sort_fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}<input type="hidden" name="layout" value="{{ layout }}"><label>Ordem <select name="sort">{% for k, v in sorts.items() %}<option value="{{ k }}" {% if f.sort == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label><noscript><button class="button" type="submit">Ordenar</button></noscript></form>
     {% if listing %}<span class="muted">{{ matched }} de {{ total }}</span>{% endif %}</div>
 {% if not listing %}
 <div class="empty">{% if total %}Escolha um filtro pronto ou use Filtrar para ver os livros.{% else %}A estante está vazia. Cadastre em <a href="/books/new">Adicionar</a>, ou colha um PDF: a ficha aparece aqui.{% endif %}</div>
@@ -93,3 +94,4 @@
 {% endif %}
 </section>
 {% endblock %}
+{% block scripts %}<script src="/static/shelf.js" defer></script>{% endblock %}
