@@ -674,6 +674,26 @@ def test_automatic_nature_and_mode_show_what_the_genres_give(web_client):
     assert '<option value="">Automático: Conceito</option>' in page
 
 
+def test_reflective_reading_note_form_shares_rows(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, genres=["Romance"])
+    page = client.get(f"/books/{book_id}").text
+    form = page.split(f'action="/books/{book_id}/reading-notes"', 1)[1].split("</form>", 1)[0]
+    head = form.split('class="reading-note-head"', 1)[1].split("</div>", 1)[0]
+    assert head.index('name="topic"') < head.index('name="page"') < head.index("reflection_kind")
+    body = form.split('class="reading-note-body three"', 1)[1].split("</div>", 1)[0]
+    assert body.index('name="characters"') < body.index('name="excerpt"') < body.index('name="candidate"')
+    assert body.count('rows="3"') == 3
+    pair = form.split('class="reading-note-body two"', 1)[1].split("</div>", 1)[0]
+    assert pair.index('name="reflection"') < pair.index('name="analogy"')
+    assert pair.count('rows="3"') == 2
+    concept = _create(client, csrf, title="Manual técnico", genres=["Técnico"])
+    concept_page = client.get(f"/books/{concept}").text
+    assert "reading-note-body" not in concept_page
+    assert 'name="summary"' in concept_page
+
+
 def test_the_prefilled_form_brings_the_work_from_wikidata(web_client, monkeypatch):
     client, _ = web_client
     login(client)

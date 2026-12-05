@@ -199,17 +199,25 @@
   <details {% if not lits or edition_notice %}open{% endif %}><summary>Nova nota de leitura</summary>
     <form method="post" action="/books/{{ book.source_id }}/reading-notes" class="book-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="form-row"><label>Título <input type="text" name="topic" maxlength="200" required value="{{ draft.topic or '' }}"></label><label>Página <input type="number" name="page" min="0" value="{{ draft.page or '' }}"></label></div>
-      <label>Trecho do livro <textarea name="excerpt" rows="3">{{ draft.excerpt or '' }}</textarea></label>
-      {% if row.reading_mode == 'reflexao' %}
-      <div class="form-row">
+      <div class="reading-note-head">
+        <label>Título <input type="text" name="topic" maxlength="200" required value="{{ draft.topic or '' }}"></label>
+        <label>Página <input type="number" name="page" min="0" value="{{ draft.page or '' }}"></label>
+        {% if row.reading_mode == 'reflexao' %}
         <label>Tipo <select name="reflection_kind"><option value="">—</option>{% for k, v in reflection_kinds.items() %}<option value="{{ k }}" {% if draft.reflection_kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-        <label>Personagens <input type="text" name="characters" placeholder="separados por vírgula" value="{{ draft.characters or '' }}"></label>
+        {% endif %}
       </div>
-      <label>A ideia (metáfora, pensamento, pergunta) <textarea name="candidate" rows="2">{{ draft.candidate or '' }}</textarea></label>
-      <label>Reflexão <textarea name="reflection" rows="4">{{ draft.reflection or '' }}</textarea></label>
-      <label>Uso como analogia <textarea name="analogy" rows="2" placeholder="Assim como … em …">{{ draft.analogy or '' }}</textarea></label>
+      {% if row.reading_mode == 'reflexao' %}
+      <div class="reading-note-body three">
+        <label>Personagens <textarea name="characters" rows="3" placeholder="separados por vírgula">{{ draft.characters or '' }}</textarea></label>
+        <label>Trecho do livro <textarea name="excerpt" rows="3">{{ draft.excerpt or '' }}</textarea></label>
+        <label>A ideia (metáfora, pensamento, pergunta) <textarea name="candidate" rows="3">{{ draft.candidate or '' }}</textarea></label>
+      </div>
+      <div class="reading-note-body two">
+        <label>Reflexão <textarea name="reflection" rows="3">{{ draft.reflection or '' }}</textarea></label>
+        <label>Uso como analogia <textarea name="analogy" rows="3" placeholder="Assim como … em …">{{ draft.analogy or '' }}</textarea></label>
+      </div>
       {% else %}
+      <label>Trecho do livro <textarea name="excerpt" rows="3">{{ draft.excerpt or '' }}</textarea></label>
       <label>Resumo <textarea name="summary" rows="4">{{ draft.summary or '' }}</textarea></label>
       <label>Conceitos-chave <input type="text" name="concepts" placeholder="separados por vírgula" value="{{ draft.concepts or '' }}"></label>
       <label>Tese candidata a nota permanente <textarea name="candidate" rows="2">{{ draft.candidate or '' }}</textarea></label>
