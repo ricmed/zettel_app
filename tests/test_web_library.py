@@ -589,6 +589,24 @@ def test_complete_by_isbn_fills_only_the_empty_fields(web_client, monkeypatch):
         db.close()
 
 
+def test_book_head_actions_keep_status_beside_its_button(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf)
+    page = client.get(f"/books/{book_id}").text
+    actions = page.split('class="book-actions"', 1)[1].split("</div>", 1)[0]
+    status, _, complete = actions.partition("</form>")
+    assert 'name="action" value="status"' in status
+    assert '<button class="button" type="submit">Mudar status</button>' in status
+    assert "book-status-form" in status
+    assert 'name="action" value="complete"' in complete
+    assert "Completar dados" in complete
+    assert "book-complete-form" in complete
+    assert '<details class="inline-help align-end">' in complete
+    assert "Só os campos vazios: pelo ISBN" in complete
+    assert "<small" not in actions
+
+
 def test_online_lookup_off_opens_the_form_directly(web_client):
     client, _ = web_client
     csrf = login(client)

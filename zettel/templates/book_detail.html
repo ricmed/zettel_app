@@ -33,18 +33,20 @@
       <div><dt>Nota</dt><dd><strong>{{ '%.2f'|format(rating.score) if rating.score is not none else '—' }}</strong></dd></div>
       <div><dt>Inclusão</dt><dd>{{ m.created_at | local_dt('date') if m.created_at else '—' }}</dd></div>
     </dl>
-    <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="status">
-      <select name="status" aria-label="Status">{% for k, v in status_labels.items() %}<option value="{{ k }}" {% if book.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
-      <button class="button" type="submit">Mudar status</button>
-    </form>
-    {% if online_lookup %}
-    <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="complete">
-      <button class="button" type="submit">Completar dados</button>
-      <small class="muted">Só os campos vazios: pelo ISBN, autores, páginas, capa e editora; pelo Wikidata, país do autor, idioma, título e ano originais.</small>
-    </form>
-    {% endif %}
+    <div class="book-actions">
+      <form method="post" action="/books/{{ book.source_id }}" class="inline-form book-status-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="status">
+        <select name="status" aria-label="Status">{% for k, v in status_labels.items() %}<option value="{{ k }}" {% if book.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        <button class="button" type="submit">Mudar status</button>
+      </form>
+      {% if online_lookup %}
+      <form method="post" action="/books/{{ book.source_id }}" class="inline-form book-complete-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="complete">
+        <button class="button" type="submit">Completar dados</button>
+        <details class="inline-help align-end"><summary aria-label="Como funciona">?</summary><div><p>Só os campos vazios: pelo ISBN, autores, páginas, capa e editora; pelo Wikidata, país do autor, idioma, título e ano originais.</p></div></details>
+      </form>
+      {% endif %}
+    </div>
   </div>
 </div>
 

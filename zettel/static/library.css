@@ -51,6 +51,12 @@
 .book-facts dt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .book-facts dd{margin:2px 0 0}
 .inline-form{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
+.book-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.book-status-form{flex-wrap:nowrap}
+.book-status-form select{width:auto;max-width:11rem}
+.book-status-form .button{white-space:nowrap}
+.book-complete-form{margin-left:auto}
+.inline-help.align-end[open]>div{left:auto;right:0}
 .reading-actions{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px}
 .library-pagination{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;color:var(--muted);font-size:13px}
 .readings,.book-notes{list-style:none;padding:0;margin:0}
@@ -116,6 +122,7 @@
   .lookup-action{grid-column:1/-1}
   .new-book-head{flex-direction:column}
   .book-head{grid-template-columns:110px minmax(0,1fr);gap:14px}
+  .book-complete-form{margin-left:0;flex-basis:100%}
   .shelf-board{grid-template-columns:repeat(5,minmax(200px,1fr))}
   .shelf-layouts .muted{margin-left:0;width:100%}
 }
