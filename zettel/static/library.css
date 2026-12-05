@@ -45,7 +45,17 @@
 .book-head{display:grid;grid-template-columns:180px minmax(0,1fr);gap:24px;margin-bottom:20px}
 .book-cover img,.book-cover .shelf-cover-blank{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .book-cover .shelf-cover-blank{display:flex}
-.book-head-text h1{margin:4px 0}
+.book-head-text h1{margin:0}
+.book-title-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin:4px 0 2px}
+.book-title-line h1{font:400 2.1rem/1.15 Georgia,serif}
+.book-author{margin:0;font:600 1.35rem/1.15 Georgia,serif;color:var(--ink)}
+.book-columns{display:grid;grid-template-columns:1.2fr .8fr;gap:18px;align-items:stretch;margin-bottom:18px}
+.book-side{display:flex;flex-direction:column;gap:18px;min-width:0}
+.book-side>.panel,.book-columns>.panel{margin-bottom:0;flex:1 1 auto}
+.rating-save{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:12px}
+.rating-save label{flex:0 1 16rem;width:16rem;max-width:100%;min-width:0}
+.rating-save select{width:100%}
+.rating-save .button{flex:none;white-space:nowrap}
 .book-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 18px;margin:14px 0}
 .book-facts div{min-width:0}
 .book-facts dt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -154,6 +164,7 @@
   .lookup-action{grid-column:1/-1}
   .new-book-head{flex-direction:column}
   .book-head{grid-template-columns:110px minmax(0,1fr);gap:14px}
+  .book-columns{grid-template-columns:1fr}
   .book-complete-form{margin-left:0;flex-basis:100%}
   .edition-panel,.edition-panel:not(:has(.edition-reference)){grid-template-columns:1fr}
   .edition-cover{max-width:120px}

@@ -651,6 +651,21 @@ def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
     assert "<td>3</td>" in chunks
 
 
+def test_book_detail_stacks_readings_beside_the_rating(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, authors="Frank Herbert", genres=["Romance"])
+    page = client.get(f"/books/{book_id}").text
+    columns = page.split('class="book-columns"', 1)[1].split('id="resumo"', 1)[0]
+    side = columns.split('class="book-side"', 1)[1].split('id="avaliacao"', 1)[0]
+    assert side.index('id="leituras"') < side.index('id="obra"')
+    save = columns.split('class="rating-save"', 1)[1].split("</div>", 1)[0]
+    assert 'name="rating_profile"' in save and "Salvar notas" in save
+    title = page.split('class="book-title-line"', 1)[1].split("</div>", 1)[0]
+    assert "<h1>" in title and 'class="book-author"' in title and "Frank Herbert" in title
+    assert 'name="summary" rows="12"' in page and 'name="impressions" rows="12"' in page
+
+
 def test_online_lookup_off_opens_the_form_directly(web_client):
     client, _ = web_client
     csrf = login(client)
