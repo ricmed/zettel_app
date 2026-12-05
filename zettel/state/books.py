@@ -180,6 +180,24 @@ class BooksMixin(StateBase):
         )
         return [row["genres_json"] or "[]" for row in rows]
 
+    def shelf_reading_years(self, document_types: Sequence[str]) -> list[int]:
+        """Anos de término distintos dos itens da estante, do mais recente ao mais antigo.
+
+        Só entra um ``readings[].end`` com quatro dígitos. Uma leitura em aberto
+        e um tipo fora da estante ficam de fora. A consulta não carrega as fichas.
+        """
+        if not document_types:
+            return []
+        rows = self._fetchall(
+            "SELECT DISTINCT substr(json_extract(r.value, '$.end'), 1, 4) AS year "
+            "FROM sources s, json_each(COALESCE(s.readings_json, '[]')) r "
+            f"WHERE s.document_type IN ({placeholders(document_types)}) "
+            "AND substr(json_extract(r.value, '$.end'), 1, 4) GLOB '[0-9][0-9][0-9][0-9]' "
+            "ORDER BY year DESC",
+            tuple(document_types),
+        )
+        return [int(row["year"]) for row in rows]
+
     def list_shelf_readings(self, document_types: Sequence[str]) -> list[dict]:
         """Toda leitura dos itens da estante, com o que o painel agrega."""
         if not document_types:

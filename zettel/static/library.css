@@ -21,6 +21,7 @@
 .shelf-filters label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
 .shelf-filters input,.shelf-filters select{padding:6px 8px;font-size:14px}
 .shelf-filters input[type=number]{width:96px}
+.shelf-filters select[name=year]{width:auto;min-width:6.5rem}
 .shelf-results{margin-top:18px}
 .shelf-layouts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
 .shelf-layouts a{padding:5px 12px;border-radius:6px;text-decoration:none}

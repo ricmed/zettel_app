@@ -90,9 +90,12 @@ def test_shelf_filter_chrome_and_no_finish_column(web_client):
     _create(client, csrf, genres=["Fantasia"])
     year = datetime.now(ZoneInfo(_cfg(client).vault_timezone)).year
     page = client.get("/books?sort=code").text
-    assert f'name="year" value="{year}"' in page
-    assert 'name="year" value=""' in client.get("/books?year=").text
-    assert 'name="year" value="1999"' in client.get("/books?year=1999").text
+    assert '<select name="year">' in page
+    assert '<option value="">todos</option>' in page
+    assert f'value="{year}" selected' not in page
+    assert f"Lidos em {year}" in page
+    assert '<option value="">todos</option>' in client.get("/books?year=").text
+    assert '<option value="1999" selected>1999</option>' in client.get("/books?year=1999").text
     assert "min_score=4.5" in page
     assert "Filtros prontos" in page
     assert '<button class="button primary" type="submit">Filtrar</button>' in page
@@ -128,6 +131,45 @@ def test_shelf_pages_ten_at_a_time(web_client, layout):
     clamped = client.get("/books", params={**params, "pagina": "99"}).text
     assert "Tomo 01" in clamped
     assert "Página 2 de 2" in clamped
+
+
+def test_shelf_reading_years_lists_finish_years_only(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    old = _create(client, csrf, title="Antigo")
+    recent = _create(client, csrf, title="Recente")
+    opened = _create(client, csrf, title="Aberto")
+    assert _edit(client, csrf, old, "reading-finish", date="1998-06-01").status_code == 303
+    assert _edit(client, csrf, recent, "reading-finish", date="2024-02-03").status_code == 303
+    assert _edit(client, csrf, recent, "reading-start", date="2025-01-01").status_code == 303
+    assert _edit(client, csrf, opened, "reading-start", date="2020-01-01").status_code == 303
+
+    page = client.get("/books?sort=code").text
+    select = page.split('<select name="year">', 1)[1].split("</select>", 1)[0]
+    assert select.index(">2024<") < select.index(">1998<")
+    assert ">2020<" not in select and ">2025<" not in select
+    assert "Antigo" in client.get("/books?year=1998").text
+    assert "Recente" not in client.get("/books?year=1998").text
+    assert "Recente" in client.get("/books?year=").text
+    assert "Antigo" not in client.get("/books").text
+
+    cfg = _cfg(client)
+    db = client.app.state.service.db()
+    try:
+        types = list(cfg.library.document_types)
+        assert db.shelf_reading_years(types) == [2024, 1998]
+        db.conn.execute(
+            "UPDATE sources SET document_type='capitulo_livro' WHERE source_id=?",
+            (old,),
+        )
+        db.conn.execute(
+            "UPDATE sources SET readings_json=? WHERE source_id=?",
+            ('[{"start":"2024-01-01","end":"nao"},{"start":"2021-01-01","end":null}]', recent),
+        )
+        assert db.shelf_reading_years(types) == []
+        assert db.shelf_reading_years([]) == []
+    finally:
+        db.close()
 
 
 def test_unfiltered_shelf_does_not_load_the_row_query(web_client, monkeypatch):

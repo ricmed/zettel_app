@@ -201,6 +201,7 @@ PUBLIC_METHODS = {
     "list_shelf_identities",
     "list_shelf_rows",
     "list_shelf_readings",
+    "shelf_reading_years",
     "list_reflective_source_ids",
     "sources_by_work",
     "delete_derived_corroborates_between",

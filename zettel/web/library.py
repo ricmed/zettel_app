@@ -223,6 +223,7 @@ def books_list(request: Request):
     try:
         types = list(cfg.library.document_types)
         identities = db.list_shelf_identities(types)
+        reading_years = db.shelf_reading_years(types)
         extra_genres = _extra_genres(db.list_shelf_genre_json(types))
         if listing:
             filtered = db.list_shelf_rows(types, **filters)
@@ -281,6 +282,7 @@ def books_list(request: Request):
         nature_labels=NATURE_LABELS,
         type_labels=_type_labels(cfg),
         this_year=_today(cfg).year,
+        reading_years=reading_years,
     )
 
 
