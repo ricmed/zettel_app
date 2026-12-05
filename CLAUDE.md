@@ -97,7 +97,7 @@ docker compose run --rm zettel python -m zettel <command>
 - A test that needs the real `VectorIndex`/Chroma takes the `token_hash_embedding` fixture (offline unit-norm embedding in `tests/fakes.py`, registered in `index._EF_BUILDERS`). Never `allow_fallback=True`: Chroma's default downloads an 83 MB ONNX model.
 - `tests/fakes.py` is a helper module: test files import from it, never from each other. `FakeVectorIndex` (#327) is the canonical index double (real signatures, per-collection stores, configured hits as id -> cosine distance, `fail_on`, `calls_to` / `deleted`). Other behaviour subclasses it with the real parameter names; `tests/test_fakes_contract.py` checks signatures and result shapes, requires every index fake to derive from it and forbids imports between test files.
 - Web tests share `tests/web_support.py` (`web_test_client`, `login`, `wait_for_job`) and the `web_client` fixture. CLI tests use `tests/cli_support.py` (`cli_instance`: operational config moved into `tmp_path`, offline embedding, `install_fake_llm`).
-- Every similarity threshold is probed at `theta ± 0.005` and `theta` by `tests/test_threshold_boundaries.py`, reading `theta` from `AppConfig`; `tests/test_config.py` pins `config.yaml` to the schema defaults.
+- `tests/test_threshold_boundaries.py` probes the retrieval thresholds at `theta ± 0.005` and `theta`, reading `theta` from `AppConfig`: `retrieval.relevance_floor`, `retrieval.chapter_floor`, `linking.corroborates_min_similarity` and `linking.distant_analogy_min_similarity` (`tests/test_decision.py` does `decision.corroborates_band_min`). `linking.dedupe_threshold` and `harvest.duplicate_chunk_threshold` have no boundary probe. `tests/test_config.py` pins `config.yaml` to the schema defaults.
 
 ## Architecture
 
