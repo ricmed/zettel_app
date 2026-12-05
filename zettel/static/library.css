@@ -21,8 +21,12 @@
 .shelf-filters label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
 .shelf-filters input,.shelf-filters select{padding:6px 8px;font-size:14px}
 .shelf-filters input[type=number]{width:96px}
-.shelf-results{margin-top:18px}
+.shelf-filters select[name=year]{width:auto;min-width:6.5rem}
+.shelf-results{margin-top:18px;scroll-margin-top:16px}
 .shelf-layouts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+.shelf-sort{display:inline-flex;align-items:center;gap:6px;margin:0}
+.shelf-sort label{flex-direction:row;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.shelf-sort select{width:auto;padding:5px 8px;font-size:13px}
 .shelf-layouts a{padding:5px 12px;border-radius:6px;text-decoration:none}
 .shelf-layouts a.active{background:var(--surface-hover);font-weight:600}
 .shelf-layouts .muted{margin-left:auto;font-size:12px}
@@ -41,12 +45,64 @@
 .book-head{display:grid;grid-template-columns:180px minmax(0,1fr);gap:24px;margin-bottom:20px}
 .book-cover img,.book-cover .shelf-cover-blank{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .book-cover .shelf-cover-blank{display:flex}
-.book-head-text h1{margin:4px 0}
+.book-head-text h1{margin:0}
+.book-title-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin:4px 0 2px}
+.book-title-line h1{font:400 2.1rem/1.15 Georgia,serif}
+.book-author{margin:0;font:600 1.35rem/1.15 Georgia,serif;color:var(--ink)}
+.book-columns{display:grid;grid-template-columns:1.2fr .8fr;gap:18px;align-items:stretch;margin-bottom:18px}
+.book-side{display:flex;flex-direction:column;gap:18px;min-width:0}
+.book-side>.panel,.book-columns>.panel{margin-bottom:0;flex:1 1 auto}
+.rating-save{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:12px}
+.rating-save label{flex:0 1 16rem;width:16rem;max-width:100%;min-width:0}
+.rating-save select{width:100%}
+.rating-save .button{flex:none;white-space:nowrap}
 .book-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 18px;margin:14px 0}
 .book-facts div{min-width:0}
 .book-facts dt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .book-facts dd{margin:2px 0 0}
 .inline-form{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
+.book-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.book-status-form{flex-wrap:nowrap}
+.book-status-form select{width:auto;max-width:11rem}
+.book-status-form .button{white-space:nowrap}
+.book-complete-form{margin-left:auto}
+.inline-help.align-end[open]>div{left:auto;right:0}
+#bibliografia.panel{padding:16px 18px 14px}
+.edition-title{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.edition-title h2{margin:0}
+.edition-panel{display:grid;grid-template-columns:120px minmax(0,1.3fr) minmax(200px,280px);gap:14px 18px;align-items:start}
+.edition-panel>*{min-width:0}
+.edition-panel:not(:has(.edition-reference)){grid-template-columns:120px minmax(0,1fr)}
+.edition-cover{display:flex;flex-direction:column;gap:8px}
+.edition-cover img,.edition-cover .shelf-cover-blank{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.edition-cover .shelf-cover-blank{display:flex;font-size:13px}
+.edition-cover .inline-form{flex-direction:column;align-items:stretch;margin:0}
+.edition-cover input[type=file]{max-width:100%;padding:4px;font-size:12px}
+.edition-cover .button{padding:6px 8px;font-size:12px}
+.edition-form{gap:8px}
+.edition-form input[type=text],.edition-form input[type=number]{padding:5px 8px;font-size:13px}
+.edition-group{margin:0;border:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.edition-group legend{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.edition-row{display:grid;gap:8px}
+.edition-row.edition{grid-template-columns:minmax(6rem,.8fr) max-content minmax(0,1.4fr)}
+.edition-row.edition label:nth-child(2){white-space:nowrap}
+.edition-form input[name=year]{width:6.5rem}
+.edition-row.publish{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.edition-row.publish label{min-width:0}
+.edition-row.publish label:nth-child(1),.edition-row.publish label:nth-child(3){flex:1 1 9rem;max-width:11rem}
+.edition-row.publish label:nth-child(2){flex:1 1 6.5rem;max-width:8rem}
+.edition-row.publish .button{flex:none;white-space:nowrap}
+.edition-reference{margin:0;padding:10px 12px;border-radius:8px;background:var(--surface-subtle,#f8f8f3);grid-template-columns:1fr;gap:2px}
+.edition-reference dd{margin:0 0 8px;font-size:13px}
+.edition-reference dd:last-child{margin-bottom:0}
+.edition-chunks{margin-top:14px}
+.edition-chunks summary{cursor:pointer;color:var(--muted);font-size:13px}
+.reading-note-head,.reading-note-body{display:grid;gap:12px}
+.reading-note-head{grid-template-columns:minmax(0,1fr) 7rem}
+.reading-note-head:has(select){grid-template-columns:minmax(0,1.5fr) 6.5rem minmax(10rem,.8fr)}
+.reading-note-body.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.reading-note-body.two{grid-template-columns:1fr 1fr}
+.reading-note-body textarea{height:6.6rem;min-height:6.6rem;resize:vertical}
 .reading-actions{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px}
 .library-pagination{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;color:var(--muted);font-size:13px}
 .readings,.book-notes{list-style:none;padding:0;margin:0}
@@ -112,6 +168,14 @@
   .lookup-action{grid-column:1/-1}
   .new-book-head{flex-direction:column}
   .book-head{grid-template-columns:110px minmax(0,1fr);gap:14px}
+  .book-columns{grid-template-columns:1fr}
+  .book-complete-form{margin-left:0;flex-basis:100%}
+  .edition-panel,.edition-panel:not(:has(.edition-reference)){grid-template-columns:1fr}
+  .edition-cover{max-width:120px}
+  .edition-row.edition{grid-template-columns:1fr}
+  .edition-row.publish{flex-direction:column;align-items:stretch}
+  .edition-row.publish label{max-width:none;flex-basis:auto}
+  .reading-note-head,.reading-note-head:has(select),.reading-note-body.three,.reading-note-body.two{grid-template-columns:1fr}
   .shelf-board{grid-template-columns:repeat(5,minmax(200px,1fr))}
   .shelf-layouts .muted{margin-left:0;width:100%}
 }

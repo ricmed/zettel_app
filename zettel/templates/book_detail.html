@@ -18,9 +18,11 @@
   </div>
   <div class="book-head-text">
     <div class="eyebrow"><a href="/books">estante</a> · <code>{{ book.code or 'sem código' }}</code></div>
-    <h1>{{ book.title }}{% if m.favorite %} <span title="Favorito">★</span>{% endif %}</h1>
+    <div class="book-title-line">
+      <h1>{{ book.title }}{% if m.favorite %} <span title="Favorito">★</span>{% endif %}</h1>
+      <p class="book-author">{{ book.authors|join(', ') or 'Autor não informado' }}</p>
+    </div>
     {% if m.original_title %}<p class="muted">{{ m.original_title }}</p>{% endif %}
-    <p>{{ book.authors|join(', ') or 'Autor não informado' }}</p>
     <dl class="book-facts">
       <div><dt>Status</dt><dd>{{ status_labels.get(book.status, '—') }}</dd></div>
       <div><dt>Formato</dt><dd>{{ format_labels.get(book.format, '—') }}</dd></div>
@@ -33,22 +35,25 @@
       <div><dt>Nota</dt><dd><strong>{{ '%.2f'|format(rating.score) if rating.score is not none else '—' }}</strong></dd></div>
       <div><dt>Inclusão</dt><dd>{{ m.created_at | local_dt('date') if m.created_at else '—' }}</dd></div>
     </dl>
-    <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="status">
-      <select name="status" aria-label="Status">{% for k, v in status_labels.items() %}<option value="{{ k }}" {% if book.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
-      <button class="button" type="submit">Mudar status</button>
-    </form>
-    {% if online_lookup %}
-    <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="complete">
-      <button class="button" type="submit">Completar dados</button>
-      <small class="muted">Só os campos vazios: pelo ISBN, autores, páginas, capa e editora; pelo Wikidata, país do autor, idioma, título e ano originais.</small>
-    </form>
-    {% endif %}
+    <div class="book-actions">
+      <form method="post" action="/books/{{ book.source_id }}" class="inline-form book-status-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="status">
+        <select name="status" aria-label="Status">{% for k, v in status_labels.items() %}<option value="{{ k }}" {% if book.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        <button class="button" type="submit">Mudar status</button>
+      </form>
+      {% if online_lookup %}
+      <form method="post" action="/books/{{ book.source_id }}" class="inline-form book-complete-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="complete">
+        <button class="button" type="submit">Completar dados</button>
+        <details class="inline-help align-end"><summary aria-label="Como funciona">?</summary><div><p>Só os campos vazios: pelo ISBN, autores, páginas, capa e editora; pelo Wikidata, país do autor, idioma, título e ano originais.</p></div></details>
+      </form>
+      {% endif %}
+    </div>
   </div>
 </div>
 
-<div class="grid-2">
+<div class="book-columns">
+<div class="book-side">
 <section class="panel" id="leituras">
   <h2>Leituras</h2>
   {% if readings %}<ul class="readings">{% for r in readings %}<li><span>{{ r.start or '?' }} → {{ r.end or 'em andamento' }}</span>
@@ -60,36 +65,6 @@
     {% endif %}
     <form method="post" action="/books/{{ book.source_id }}" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="reading-finish"><input type="date" name="date" value="{{ today }}" aria-label="Término"><button class="button primary" type="submit">Terminei</button></form>
   </div>
-</section>
-
-<section class="panel" id="avaliacao">
-  <h2>Avaliação</h2>
-  {% if rating.profile %}
-  <p class="muted">Perfil <b>{{ rating.profile.label or rating.profile.name }}</b>{% if not m.rating_profile %} (escolhido pelos gêneros e pela tradução){% endif %} · {{ rating.rated }} de {{ rating.total }} critérios · escala {{ schema.scale.min|int }}–{{ schema.scale.max|int }}</p>
-  <form method="post" action="/books/{{ book.source_id }}" class="rating-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="rating">
-    <table><thead><tr><th>Critério</th><th class="num">Peso</th><th>Nota</th></tr></thead><tbody>
-    {% for line in rating.lines %}<tr><td>{{ line.label }}{% if schema.criteria[line.key].help %}<small class="muted"> — {{ schema.criteria[line.key].help }}</small>{% endif %}</td><td class="num">{{ line.weight|int }}</td>
-      <td><input type="number" name="rating_{{ line.key }}" value="{{ '%g'|format(line.value) if line.value is not none else '' }}" min="{{ schema.scale.min }}" max="{{ schema.scale.max }}" step="{{ schema.scale.input_step }}" aria-label="{{ line.label }}"></td></tr>{% endfor %}
-    </tbody></table>
-    <label>Perfil <select name="rating_profile"><option value="">automático</option>{% for p in schema.profiles %}<option value="{{ p.name }}" {% if m.rating_profile == p.name %}selected{% endif %}>{{ p.label or p.name }}</option>{% endfor %}</select></label>
-    <button class="button primary" type="submit">Salvar notas</button>
-  </form>
-  {% if rating.ignored %}<small class="muted">Fora deste perfil ou da escala (não contam): {% for k, v in rating.ignored.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}
-  {% else %}<div class="empty">Nenhum perfil de avaliação casa com este livro. Confira os perfis em <code>config/library.yaml</code>.</div>{% endif %}
-</section>
-</div>
-
-<section class="panel" id="resumo">
-  <h2>Resumo e impressões</h2>
-  <form method="post" action="/books/{{ book.source_id }}" class="book-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="summary">
-    <div class="grid-2">
-      <label>Resumo <textarea name="summary" rows="8" placeholder="Sem resumo.">{{ summary }}</textarea></label>
-      <label>Impressões <textarea name="impressions" rows="8" placeholder="Sem impressões.">{{ impressions }}</textarea></label>
-    </div>
-    <button class="button primary" type="submit">Salvar textos</button>
-  </form>
 </section>
 
 <section class="panel" id="obra">
@@ -111,6 +86,39 @@
     <button class="button" type="submit">Ligar</button>
   </form>
   {% endif %}
+</section>
+</div>
+
+<section class="panel" id="avaliacao">
+  <h2>Avaliação</h2>
+  {% if rating.profile %}
+  <p class="muted">Perfil <b>{{ rating.profile.label or rating.profile.name }}</b>{% if not m.rating_profile %} (escolhido pelos gêneros e pela tradução){% endif %} · {{ rating.rated }} de {{ rating.total }} critérios · escala {{ schema.scale.min|int }}–{{ schema.scale.max|int }}</p>
+  <form method="post" action="/books/{{ book.source_id }}" class="rating-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="rating">
+    <table><thead><tr><th>Critério</th><th class="num">Peso</th><th>Nota</th></tr></thead><tbody>
+    {% for line in rating.lines %}<tr><td>{{ line.label }}{% if schema.criteria[line.key].help %}<small class="muted"> — {{ schema.criteria[line.key].help }}</small>{% endif %}</td><td class="num">{{ line.weight|int }}</td>
+      <td><input type="number" name="rating_{{ line.key }}" value="{{ '%g'|format(line.value) if line.value is not none else '' }}" min="{{ schema.scale.min }}" max="{{ schema.scale.max }}" step="{{ schema.scale.input_step }}" aria-label="{{ line.label }}"></td></tr>{% endfor %}
+    </tbody></table>
+    <div class="rating-save">
+      <label>Perfil <select name="rating_profile"><option value="">automático</option>{% for p in schema.profiles %}<option value="{{ p.name }}" {% if m.rating_profile == p.name %}selected{% endif %}>{{ p.label or p.name }}</option>{% endfor %}</select></label>
+      <button class="button primary" type="submit">Salvar notas</button>
+    </div>
+  </form>
+  {% if rating.ignored %}<small class="muted">Fora deste perfil ou da escala (não contam): {% for k, v in rating.ignored.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}
+  {% else %}<div class="empty">Nenhum perfil de avaliação casa com este livro. Confira os perfis em <code>config/library.yaml</code>.</div>{% endif %}
+</section>
+</div>
+
+<section class="panel" id="resumo">
+  <h2>Resumo e impressões</h2>
+  <form method="post" action="/books/{{ book.source_id }}" class="book-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="summary">
+    <div class="grid-2">
+      <label>Resumo <textarea name="summary" rows="12" placeholder="Sem resumo.">{{ summary }}</textarea></label>
+      <label>Impressões <textarea name="impressions" rows="12" placeholder="Sem impressões.">{{ impressions }}</textarea></label>
+    </div>
+    <button class="button primary" type="submit">Salvar textos</button>
+  </form>
 </section>
 
 <section class="panel" id="notas">
@@ -197,17 +205,25 @@
   <details {% if not lits or edition_notice %}open{% endif %}><summary>Nova nota de leitura</summary>
     <form method="post" action="/books/{{ book.source_id }}/reading-notes" class="book-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="form-row"><label>Título <input type="text" name="topic" maxlength="200" required value="{{ draft.topic or '' }}"></label><label>Página <input type="number" name="page" min="0" value="{{ draft.page or '' }}"></label></div>
-      <label>Trecho do livro <textarea name="excerpt" rows="3">{{ draft.excerpt or '' }}</textarea></label>
-      {% if row.reading_mode == 'reflexao' %}
-      <div class="form-row">
+      <div class="reading-note-head">
+        <label>Título <input type="text" name="topic" maxlength="200" required value="{{ draft.topic or '' }}"></label>
+        <label>Página <input type="number" name="page" min="0" value="{{ draft.page or '' }}"></label>
+        {% if row.reading_mode == 'reflexao' %}
         <label>Tipo <select name="reflection_kind"><option value="">—</option>{% for k, v in reflection_kinds.items() %}<option value="{{ k }}" {% if draft.reflection_kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-        <label>Personagens <input type="text" name="characters" placeholder="separados por vírgula" value="{{ draft.characters or '' }}"></label>
+        {% endif %}
       </div>
-      <label>A ideia (metáfora, pensamento, pergunta) <textarea name="candidate" rows="2">{{ draft.candidate or '' }}</textarea></label>
-      <label>Reflexão <textarea name="reflection" rows="4">{{ draft.reflection or '' }}</textarea></label>
-      <label>Uso como analogia <textarea name="analogy" rows="2" placeholder="Assim como … em …">{{ draft.analogy or '' }}</textarea></label>
+      {% if row.reading_mode == 'reflexao' %}
+      <div class="reading-note-body three">
+        <label>Personagens <textarea name="characters" rows="3" placeholder="separados por vírgula">{{ draft.characters or '' }}</textarea></label>
+        <label>Trecho do livro <textarea name="excerpt" rows="3">{{ draft.excerpt or '' }}</textarea></label>
+        <label>A ideia (metáfora, pensamento, pergunta) <textarea name="candidate" rows="3">{{ draft.candidate or '' }}</textarea></label>
+      </div>
+      <div class="reading-note-body two">
+        <label>Reflexão <textarea name="reflection" rows="3">{{ draft.reflection or '' }}</textarea></label>
+        <label>Uso como analogia <textarea name="analogy" rows="3" placeholder="Assim como … em …">{{ draft.analogy or '' }}</textarea></label>
+      </div>
       {% else %}
+      <label>Trecho do livro <textarea name="excerpt" rows="3">{{ draft.excerpt or '' }}</textarea></label>
       <label>Resumo <textarea name="summary" rows="4">{{ draft.summary or '' }}</textarea></label>
       <label>Conceitos-chave <input type="text" name="concepts" placeholder="separados por vírgula" value="{{ draft.concepts or '' }}"></label>
       <label>Tese candidata a nota permanente <textarea name="candidate" rows="2">{{ draft.candidate or '' }}</textarea></label>
@@ -220,55 +236,61 @@
   </details>
 </section>
 
-<div class="grid-2">
-<section class="panel" id="capa">
-  <h2>Capa</h2>
-  <form method="post" action="/books/{{ book.source_id }}" enctype="multipart/form-data" class="inline-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover">
-    <input type="file" name="images" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" aria-label="Imagem da capa">
-    <button class="button" type="submit">Enviar capa</button>
-  </form>
-  {% if online_lookup and m.isbn %}
-  <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover-isbn"><input type="hidden" name="isbn" value="{{ m.isbn }}">
-    <button class="button" type="submit">Buscar capa pelo ISBN</button>
-  </form>
-  <small class="muted">Capas da <a href="{{ open_library_home }}" rel="noopener">Open Library</a>.</small>
-  {% endif %}
-</section>
-
 <section class="panel" id="bibliografia">
-  <h2>Bibliografia</h2>
-  <p class="muted">Editora, edição e tradutor ficam na nota SRC da fonte, que é o que as citações usam.</p>
-  <form method="post" action="/books/{{ book.source_id }}" class="book-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="bibliography">
-    <div class="form-row">
-      <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher', '') }}"></label>
-      <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition', '') }}"></label>
-      <label>Ano desta edição <input type="number" name="year" value="{{ source.year if source and source.year else '' }}"></label>
+  <div class="edition-title"><h2>Capa e bibliografia</h2><details class="inline-help"><summary aria-label="Como funciona">?</summary><div><p>Editora, edição e tradutor ficam na nota SRC da fonte, que é o que as citações usam.</p></div></details></div>
+  <div class="edition-panel">
+    <div class="edition-cover" id="capa">
+      {% if cover_url %}<img src="{{ cover_url }}" alt="Capa de {{ book.title }}">{% else %}<span class="shelf-cover-blank">{{ book.title }}</span>{% endif %}
+      <form method="post" action="/books/{{ book.source_id }}" enctype="multipart/form-data" class="inline-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover">
+        <input type="file" name="images" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" aria-label="Imagem da capa">
+        <button class="button" type="submit">Enviar capa</button>
+      </form>
+      {% if online_lookup and m.isbn %}
+      <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover-isbn"><input type="hidden" name="isbn" value="{{ m.isbn }}">
+        <button class="button" type="submit">Buscar capa pelo ISBN</button>
+      </form>
+      <small class="muted">Capas da <a href="{{ open_library_home }}" rel="noopener">Open Library</a>.</small>
+      {% endif %}
     </div>
-    <div class="form-row">
-      <label>Local <input type="text" name="place" value="{{ biblio.get('place', '') }}"></label>
-      <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator', '') }}"></label>
-      <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
-    </div>
-    <button class="button" type="submit">Salvar na fonte</button>
-  </form>
-  {% if source %}
-  <dl class="details">
-    <dt>Referência ABNT</dt><dd>{{ source.abnt_reference or 'Bibliografia incompleta' }}</dd>
-    <dt>Tipo</dt><dd>{{ document_label or source.document_type or '—' }}</dd>
-    <dt>Paginação</dt><dd>arquivo {{ source.total_pages_file or '—' }}{% if source.content_start_file %} · conteúdo a partir da p. {{ source.content_start_file }}{% if source.content_start_book %} = impressa {{ source.content_start_book }}{% endif %}{% endif %}</dd>
-  </dl>
-  {% endif %}
+    <form method="post" action="/books/{{ book.source_id }}" class="book-form edition-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="bibliography">
+      <fieldset class="edition-group">
+        <legend>Edição</legend>
+        <div class="edition-row edition">
+          <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition', '') }}"></label>
+          <label>Ano desta edição <input type="number" name="year" value="{{ source.year if source and source.year else '' }}"></label>
+          <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator', '') }}"></label>
+        </div>
+      </fieldset>
+      <fieldset class="edition-group">
+        <legend>Publicação</legend>
+        <div class="edition-row publish">
+          <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher', '') }}"></label>
+          <label>Local <input type="text" name="place" value="{{ biblio.get('place', '') }}"></label>
+          <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
+          <button class="button primary" type="submit">Salvar na fonte</button>
+        </div>
+      </fieldset>
+    </form>
+    {% if source %}
+    <dl class="details edition-reference">
+      <dt>Referência ABNT</dt><dd>{{ source.abnt_reference or 'Bibliografia incompleta' }}</dd>
+      <dt>Tipo</dt><dd>{{ document_label or source.document_type or '—' }}</dd>
+      <dt>Paginação</dt><dd>arquivo {{ source.total_pages_file or '—' }}{% if source.content_start_file %} · conteúdo a partir da p. {{ source.content_start_file }}{% if source.content_start_book %} = impressa {{ source.content_start_book }}{% endif %}{% endif %}</dd>
+    </dl>
+    {% endif %}
+  </div>
   {% if chunks %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Chunk</th><th>Página</th><th>Status</th></tr></thead>
-    <tbody>{% for c in chunks %}<tr><td>{{ c.chunk_index }}</td><td>{{ c.page_in_book or '—' }}</td><td>{{ c.status }}</td></tr>{% endfor %}</tbody>
-  </table></div>
+  <details class="edition-chunks"><summary>Chunks da fonte</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Chunk</th><th>Página</th><th>Status</th></tr></thead>
+      <tbody>{% for c in chunks %}<tr><td>{{ c.chunk_index }}</td><td>{{ c.page_in_book or '—' }}</td><td>{{ c.status }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
   {% endif %}
 </section>
-</div>
 
 <section class="panel" id="metadados">
   <details><summary><h2 class="inline-heading">Editar metadados</h2></summary>

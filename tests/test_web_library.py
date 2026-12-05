@@ -90,9 +90,12 @@ def test_shelf_filter_chrome_and_no_finish_column(web_client):
     _create(client, csrf, genres=["Fantasia"])
     year = datetime.now(ZoneInfo(_cfg(client).vault_timezone)).year
     page = client.get("/books?sort=code").text
-    assert f'name="year" value="{year}"' in page
-    assert 'name="year" value=""' in client.get("/books?year=").text
-    assert 'name="year" value="1999"' in client.get("/books?year=1999").text
+    assert '<select name="year">' in page
+    assert '<option value="">todos</option>' in page
+    assert f'value="{year}" selected' not in page
+    assert f"Lidos em {year}" in page
+    assert '<option value="">todos</option>' in client.get("/books?year=").text
+    assert '<option value="1999" selected>1999</option>' in client.get("/books?year=1999").text
     assert "min_score=4.5" in page
     assert "Filtros prontos" in page
     assert '<button class="button primary" type="submit">Filtrar</button>' in page
@@ -100,6 +103,17 @@ def test_shelf_filter_chrome_and_no_finish_column(web_client):
     assert 'class="heading-actions shelf-heading-actions"' in page
     assert 'class="button shelf-panel" href="/books/dashboard">Painel de leituras →</a>' in page
     assert 'href="/books?layout=table">Limpar</a>' in page
+    assert 'action="/books#resultados"' in page
+    assert 'href="/books?status=lendo&amp;layout=table#resultados"' in page
+    assert 'id="resultados"' in page
+    assert '<script src="/static/shelf.js"' in page
+    filters = page.split('class="shelf-filters"', 1)[1].split("</form>", 1)[0]
+    assert '<select name="sort">' not in filters
+    assert 'name="sort" value="code"' in filters
+    bar = page.split('id="shelf-sort"', 1)[1].split("</form>", 1)[0]
+    assert '<select name="sort">' in bar
+    assert "Ordenar" in bar
+    assert "requestSubmit" in client.get("/static/shelf.js").text
     assert "<th>Término</th>" not in page
     assert 'value="finished"' in page
     form, _, rest = page.partition("</form>")
@@ -124,10 +138,51 @@ def test_shelf_pages_ten_at_a_time(web_client, layout):
     assert "Tomo 01" in second
     assert "Tomo 11" not in second
     assert "Página 2 de 2" in second
-    assert "sort=code&amp;layout=gallery&amp;pagina=2" in second
+    assert "sort=code&amp;layout=gallery&amp;pagina=2#resultados" in second
+    sort_form = second.split('id="shelf-sort"', 1)[1].split("</form>", 1)[0]
+    assert "pagina" not in sort_form
     clamped = client.get("/books", params={**params, "pagina": "99"}).text
     assert "Tomo 01" in clamped
     assert "Página 2 de 2" in clamped
+
+
+def test_shelf_reading_years_lists_finish_years_only(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    old = _create(client, csrf, title="Antigo")
+    recent = _create(client, csrf, title="Recente")
+    opened = _create(client, csrf, title="Aberto")
+    assert _edit(client, csrf, old, "reading-finish", date="1998-06-01").status_code == 303
+    assert _edit(client, csrf, recent, "reading-finish", date="2024-02-03").status_code == 303
+    assert _edit(client, csrf, recent, "reading-start", date="2025-01-01").status_code == 303
+    assert _edit(client, csrf, opened, "reading-start", date="2020-01-01").status_code == 303
+
+    page = client.get("/books?sort=code").text
+    select = page.split('<select name="year">', 1)[1].split("</select>", 1)[0]
+    assert select.index(">2024<") < select.index(">1998<")
+    assert ">2020<" not in select and ">2025<" not in select
+    assert "Antigo" in client.get("/books?year=1998").text
+    assert "Recente" not in client.get("/books?year=1998").text
+    assert "Recente" in client.get("/books?year=").text
+    assert "Antigo" not in client.get("/books").text
+
+    cfg = _cfg(client)
+    db = client.app.state.service.db()
+    try:
+        types = list(cfg.library.document_types)
+        assert db.shelf_reading_years(types) == [2024, 1998]
+        db.conn.execute(
+            "UPDATE sources SET document_type='capitulo_livro' WHERE source_id=?",
+            (old,),
+        )
+        db.conn.execute(
+            "UPDATE sources SET readings_json=? WHERE source_id=?",
+            ('[{"start":"2024-01-01","end":"nao"},{"start":"2021-01-01","end":null}]', recent),
+        )
+        assert db.shelf_reading_years(types) == []
+        assert db.shelf_reading_years([]) == []
+    finally:
+        db.close()
 
 
 def test_unfiltered_shelf_does_not_load_the_row_query(web_client, monkeypatch):
@@ -534,6 +589,83 @@ def test_complete_by_isbn_fills_only_the_empty_fields(web_client, monkeypatch):
         db.close()
 
 
+def test_book_head_actions_keep_status_beside_its_button(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf)
+    page = client.get(f"/books/{book_id}").text
+    actions = page.split('class="book-actions"', 1)[1].split("</div>", 1)[0]
+    status, _, complete = actions.partition("</form>")
+    assert 'name="action" value="status"' in status
+    assert '<button class="button" type="submit">Mudar status</button>' in status
+    assert "book-status-form" in status
+    assert 'name="action" value="complete"' in complete
+    assert "Completar dados" in complete
+    assert "book-complete-form" in complete
+    assert '<details class="inline-help align-end">' in complete
+    assert "Só os campos vazios: pelo ISBN" in complete
+    assert "<small" not in actions
+
+
+def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
+    from zettel.state.db import StateDB
+
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, isbn="9788533302273")
+    monkeypatch.setattr(
+        StateDB,
+        "get_chunks_for_source",
+        lambda self, source_id: [{"chunk_index": 3, "page_in_book": 12, "status": "pending"}],
+    )
+    page = client.get(f"/books/{book_id}").text
+    assert "<h2>Capa</h2>" not in page
+    assert "<h2>Bibliografia</h2>" not in page
+    panel = page.split('id="bibliografia"', 1)[1].split('id="metadados"', 1)[0]
+    assert panel.count("<form") == 3
+    assert panel.count('name="csrf"') == 3
+    assert panel.count('name="version"') == 3
+    assert 'id="capa"' in panel
+    assert panel.index('id="capa"') < panel.index('value="bibliography"')
+    for action in ("cover", "cover-isbn", "bibliography"):
+        assert panel.count(f'value="{action}"') == 1
+    assert "Enviar capa" in panel and "Buscar capa pelo ISBN" in panel
+    assert "Salvar na fonte" in panel
+    assert "<legend>Edição</legend>" in panel
+    assert "<legend>Publicação</legend>" in panel
+    assert "<legend>Identificador</legend>" not in panel
+    publish = panel.split('<div class="edition-row publish">', 1)[1].split("</div>", 1)[0]
+    assert 'name="publisher"' in publish and 'name="place"' in publish and 'name="isbn"' in publish
+    assert 'class="button primary"' in publish and "Salvar na fonte" in publish
+    assert "edition-reference" in panel and "Referência ABNT" in panel
+    assert (
+        panel.split('class="edition-panel"', 1)[1]
+        .split('class="edition-chunks"', 1)[0]
+        .count("edition-reference")
+        == 1
+    )
+    assert "Editora, edição e tradutor ficam na nota SRC" in panel
+    chunks = panel.split('<details class="edition-chunks">', 1)[1].split("</details>", 1)[0]
+    assert chunks.startswith("<summary>Chunks da fonte</summary>")
+    assert '<details class="edition-chunks" open' not in panel
+    assert "<td>3</td>" in chunks
+
+
+def test_book_detail_stacks_readings_beside_the_rating(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, authors="Frank Herbert", genres=["Romance"])
+    page = client.get(f"/books/{book_id}").text
+    columns = page.split('class="book-columns"', 1)[1].split('id="resumo"', 1)[0]
+    side = columns.split('class="book-side"', 1)[1].split('id="avaliacao"', 1)[0]
+    assert side.index('id="leituras"') < side.index('id="obra"')
+    save = columns.split('class="rating-save"', 1)[1].split("</div>", 1)[0]
+    assert 'name="rating_profile"' in save and "Salvar notas" in save
+    title = page.split('class="book-title-line"', 1)[1].split("</div>", 1)[0]
+    assert "<h1>" in title and 'class="book-author"' in title and "Frank Herbert" in title
+    assert 'name="summary" rows="12"' in page and 'name="impressions" rows="12"' in page
+
+
 def test_online_lookup_off_opens_the_form_directly(web_client):
     client, _ = web_client
     csrf = login(client)
@@ -555,6 +687,30 @@ def test_automatic_nature_and_mode_show_what_the_genres_give(web_client):
     page = client.get(f"/books/{manual}").text
     assert '<option value="">Automático: Não ficção</option>' in page
     assert '<option value="">Automático: Conceito</option>' in page
+
+
+def test_reflective_reading_note_form_shares_rows(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, genres=["Romance"])
+    page = client.get(f"/books/{book_id}").text
+    form = page.split(f'action="/books/{book_id}/reading-notes"', 1)[1].split("</form>", 1)[0]
+    head = form.split('class="reading-note-head"', 1)[1].split("</div>", 1)[0]
+    assert head.index('name="topic"') < head.index('name="page"') < head.index("reflection_kind")
+    body = form.split('class="reading-note-body three"', 1)[1].split("</div>", 1)[0]
+    assert (
+        body.index('name="characters"')
+        < body.index('name="excerpt"')
+        < body.index('name="candidate"')
+    )
+    assert body.count('rows="3"') == 3
+    pair = form.split('class="reading-note-body two"', 1)[1].split("</div>", 1)[0]
+    assert pair.index('name="reflection"') < pair.index('name="analogy"')
+    assert pair.count('rows="3"') == 2
+    concept = _create(client, csrf, title="Manual técnico", genres=["Técnico"])
+    concept_page = client.get(f"/books/{concept}").text
+    assert "reading-note-body" not in concept_page
+    assert 'name="summary"' in concept_page
 
 
 def test_the_prefilled_form_brings_the_work_from_wikidata(web_client, monkeypatch):
