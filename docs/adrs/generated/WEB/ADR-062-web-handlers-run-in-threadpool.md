@@ -36,6 +36,10 @@ Measured after the change on the same copy: `favicon.ico` answers in 31 ms while
 * The cost of a slow page is no longer paid by every other request, but it is still paid by the person who asked for it; the slow pages themselves are #307, #309 and #312.
 * An `async` handler is allowed again only if it awaits an async library end to end. A new handler that needs the body uses `read_form`.
 
+### Addendum (2026-12-05): the slow pages behind it (#307, #312)
+
+Recorded here when the figures left `CLAUDE.md` (#465). Re-reading `config.yaml` on every access cost about 54 ms per page and kept an idle server at about 11% of a core; `ConfigCache` reads it once per process and again only when the file's mtime changes (#307). A Python `zfold` over every note body cost 1.75 s for one `/notes?q=` query; ZTLs are now matched through `fts_notes` (BM25) and MOCs keep a folded `LIKE` (#312).
+
 ## Alternatives
 
 * Keep `async def` and wrap every blocking call in `run_in_threadpool`. Rejected: dozens of call sites, and a missed one silently blocks the loop again.

@@ -20,7 +20,7 @@ A pipeline that calls LLMs has three kinds of correctness, and each needs its ow
 4. **Contracts where the bugs live.**
    - *Between phases*: `tests/test_pipeline_smoke.py` runs `zettel run-all` over a real Markdown source with fixed per-phase LLM answers (#322).
    - *Invariants*: property tests with Hypothesis where the requirement is a property, not an example (`tests/test_managed_blocks_properties.py`, ADR-064).
-   - *Thresholds*: every similarity threshold probed at `theta ± 0.005` and `theta`, read from the config (`tests/test_threshold_boundaries.py`, ADR-058 addendum).
+   - *Thresholds*: the retrieval, chapter, corroboration and distant-analogy thresholds probed at `theta ± 0.005` and `theta`, read from the config (`tests/test_threshold_boundaries.py`, ADR-058 addendum). `linking.dedupe_threshold` and `harvest.duplicate_chunk_threshold` have no boundary probe.
    - *Architecture*: `ast`-based tests pin import rules, package layouts and route contracts (`test_cli.py`, `test_web_package.py`, `test_state_package.py`, `test_connector_package.py`, `test_catalog.py`).
 5. **Configuration** (`[tool.pytest.ini_options]` in `pyproject.toml`):
    - `--strict-markers --strict-config`: a misspelt marker or ini key is an error.

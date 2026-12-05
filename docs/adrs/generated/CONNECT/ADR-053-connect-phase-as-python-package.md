@@ -126,3 +126,7 @@ Decision: `linking.connect_parallel_sources` (default 4) overlaps **different so
 
 The expected gain is the number of sources in the run (2x on that run). The only behaviour change is which notes of another source a note can see. In the sequential order, the 153 cross-source edges could only point from the second book to the first.
 
+## Addendum (2026-12-05): query embeddings primed in batch (#366)
+
+Recorded here when the figure left `CLAUDE.md` (#465). Before the first note, `run_connect` embeds every candidate's search text (`note.candidate_query_text`: thesis + definition) with `VectorIndex.prime_query_embeddings` and clears them in its `finally`. The text does not depend on earlier notes, only the search results do, so the vectors are the ones the per-call path would compute. Per-note embedding calls fell from 4-5 to 1 (the written ZTL).
+
