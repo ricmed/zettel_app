@@ -71,6 +71,7 @@
 .edition-title{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .edition-title h2{margin:0}
 .edition-panel{display:grid;grid-template-columns:120px minmax(0,1.3fr) minmax(200px,280px);gap:14px 18px;align-items:start}
+.edition-panel>*{min-width:0}
 .edition-panel:not(:has(.edition-reference)){grid-template-columns:120px minmax(0,1fr)}
 .edition-cover{display:flex;flex-direction:column;gap:8px}
 .edition-cover img,.edition-cover .shelf-cover-blank{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
@@ -86,8 +87,11 @@
 .edition-row.edition{grid-template-columns:minmax(6rem,.8fr) max-content minmax(0,1.4fr)}
 .edition-row.edition label:nth-child(2){white-space:nowrap}
 .edition-form input[name=year]{width:6.5rem}
-.edition-row.publish{grid-template-columns:11rem 8rem 11rem auto;justify-content:start;align-items:end}
-.edition-row.publish .button{white-space:nowrap}
+.edition-row.publish{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.edition-row.publish label{min-width:0}
+.edition-row.publish label:nth-child(1),.edition-row.publish label:nth-child(3){flex:1 1 9rem;max-width:11rem}
+.edition-row.publish label:nth-child(2){flex:1 1 6.5rem;max-width:8rem}
+.edition-row.publish .button{flex:none;white-space:nowrap}
 .edition-reference{margin:0;padding:10px 12px;border-radius:8px;background:var(--surface-subtle,#f8f8f3);grid-template-columns:1fr;gap:2px}
 .edition-reference dd{margin:0 0 8px;font-size:13px}
 .edition-reference dd:last-child{margin-bottom:0}
@@ -168,7 +172,9 @@
   .book-complete-form{margin-left:0;flex-basis:100%}
   .edition-panel,.edition-panel:not(:has(.edition-reference)){grid-template-columns:1fr}
   .edition-cover{max-width:120px}
-  .edition-row.edition,.edition-row.publish{grid-template-columns:1fr}
+  .edition-row.edition{grid-template-columns:1fr}
+  .edition-row.publish{flex-direction:column;align-items:stretch}
+  .edition-row.publish label{max-width:none;flex-basis:auto}
   .reading-note-head,.reading-note-head:has(select),.reading-note-body.three,.reading-note-body.two{grid-template-columns:1fr}
   .shelf-board{grid-template-columns:repeat(5,minmax(200px,1fr))}
   .shelf-layouts .muted{margin-left:0;width:100%}
