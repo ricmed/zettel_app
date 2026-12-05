@@ -306,15 +306,16 @@ def safe_update_managed_blocks(
     blocks: dict[str, str],
     *,
     vault_timezone: str = "America/Sao_Paulo",
-) -> None:
+) -> bool:
     """Update only the managed blocks in an existing note, preserving manual edits.
 
     When the file content actually changes, bumps ``updated_at`` in frontmatter
     (if present). Idempotent upserts that leave the body unchanged are a no-op.
+    Returns whether the file was written.
     """
     if not path.exists():
         logger.warning("Arquivo não encontrado para atualização: %s", path)
-        return
+        return False
 
     original = path.read_text(encoding="utf-8")
     content = original
@@ -324,9 +325,9 @@ def safe_update_managed_blocks(
     except MalformedManagedBlock as e:
         # One broken note must not stop a batch; `zettel doctor` lists it.
         logger.warning("%s em %s; nota nao atualizada, corrija os marcadores", e, path)
-        return
+        return False
     if content == original:
-        return
+        return False
 
     meta, body = parse_frontmatter(content)
     if meta:
@@ -334,6 +335,7 @@ def safe_update_managed_blocks(
         content = compose_note(meta, body)
     path.write_text(content, encoding="utf-8", newline="\n")
     logger.debug("Blocos gerenciados atualizados em: %s", path)
+    return True
 
 
 # ── Vault Structure ───────────────────────────────────────────────────

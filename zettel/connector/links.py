@@ -24,6 +24,7 @@ from zettel.state import StateDB
 from zettel.state.connections import edge_is_traversable
 from zettel.time import now_vault_iso
 from zettel.vault import (
+    ZTL_LINK_RE,
     compose_note,
     format_suggestion_line,
     normalize_note_id,
@@ -38,6 +39,10 @@ logger = logging.getLogger(__name__)
 
 # Same wording connect writes on the edge and on the source note's ## Conexões.
 CORROBORATES_DESCRIPTION = "Outra fonte sustenta a mesma ideia"
+
+# Body wikilinks become manual edges with this description (sync._extract_body_edges).
+# It is not a sentence to render over an auto-backlinks line that already explains the link.
+WIKILINK_MANUAL_DESCRIPTION = "wikilink manual"
 
 _H2 = re.compile(r"^##[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 _CORROBORATES_BULLET = re.compile(r"^[ \t]*-[ \t]+\[\[[^\]]+\]\][ \t]+\(corroborates\)")
@@ -382,6 +387,25 @@ def persist_and_backlink(
     rebuild_auto_backlinks(db, new_note_id, vault=cfg.vault_path, vault_timezone=cfg.vault_timezone)
 
 
+def _backlink_note_id(line: str) -> str | None:
+    """Note id named by a backlink bullet, when the line has a ZTL wikilink."""
+    found = ZTL_LINK_RE.findall(line or "")
+    return found[0] if found else None
+
+
+def _backlink_lines(existing: str | None) -> dict[str, str]:
+    """Existing bullets keyed by note id. The first line for an id wins."""
+    kept: dict[str, str] = {}
+    for raw in (existing or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        note_id = _backlink_note_id(line)
+        if note_id and note_id not in kept:
+            kept[note_id] = line
+    return kept
+
+
 def rebuild_auto_backlinks(
     db: StateDB,
     note_id: str,
@@ -391,6 +415,11 @@ def rebuild_auto_backlinks(
 ) -> bool:
     """Replace ``auto-backlinks`` with incoming graph edges whose source file exists.
 
+    A ``wikilink manual`` edge does not overwrite a line that already names that
+    note: the placeholder is not a sentence. Any other edge is rendered from the
+    graph. A note id that left the graph leaves the block. Lines are compared as
+    a set, so an unstable query order does not rewrite the file.
+
     Returns True when the vault file was written (including clearing a stale block).
     """
     record = db.get_note(note_id)
@@ -398,31 +427,37 @@ def rebuild_auto_backlinks(
     if path is None or not path.is_file():
         return False
 
+    existing = read_managed_block(path.read_text(encoding="utf-8"), "auto-backlinks")
+    kept = _backlink_lines(existing)
     lines: list[str] = []
     for edge in db.get_note_connections(note_id):
         if edge["target_note_id"] != note_id or edge["source_note_id"] == note_id:
             continue
         if not edge_is_traversable(edge):
             continue
-        source = db.get_note(edge["source_note_id"])
+        source_id = edge["source_note_id"]
+        source = db.get_note(source_id)
         if not note_on_disk(source, vault=vault):
             continue
-        wiki = permanent_wikilink(
-            edge["source_note_id"], source.get("title") or "", path=source.get("path")
-        )
+        description = str(edge.get("description") or "")
+        if description == WIKILINK_MANUAL_DESCRIPTION and source_id in kept:
+            lines.append(kept[source_id])
+            continue
+        wiki = permanent_wikilink(source_id, source.get("title") or "", path=source.get("path"))
         line = f"- {wiki} ({inverse_relation(edge.get('relation_type') or 'related')})"
-        if edge.get("description"):
-            line += f" -- {edge['description']}"
+        if description and description != WIKILINK_MANUAL_DESCRIPTION:
+            line += f" -- {description}"
         lines.append(line)
 
-    existing = read_managed_block(path.read_text(encoding="utf-8"), "auto-backlinks")
-    inner = "\n".join(lines)
     if not lines and not existing:
         return False
-    if existing is not None and existing.strip() == inner.strip():
+    current = {line.strip() for line in (existing or "").splitlines() if line.strip()}
+    if current == set(lines):
         return False
-    safe_update_managed_blocks(path, {"auto-backlinks": inner}, vault_timezone=vault_timezone)
-    return True
+    ordered = sorted(lines, key=lambda line: (_backlink_note_id(line) or "", line))
+    return safe_update_managed_blocks(
+        path, {"auto-backlinks": "\n".join(ordered)}, vault_timezone=vault_timezone
+    )
 
 
 def corroboration_query(title: str, body: str) -> str:

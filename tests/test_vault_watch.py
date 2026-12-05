@@ -28,7 +28,7 @@ from zettel.vault import (
     safe_write_note,
     vault_notes_with_malformed_blocks,
 )
-from zettel.vault_watch import VaultWatcher, snapshot_vault
+from zettel.vault_watch import VaultWatcher, absorb_sync_writes, snapshot_vault
 from zettel.web_app import ConfigCache, WebWorker
 
 from tests.fakes import FakeVectorIndex
@@ -318,6 +318,57 @@ def test_vault_writes_on_the_sync_path_use_lf(tmp_path: Path):
     )
     assert sync_connections_section(linked, ["- [[Nova]]"])
     assert b"\r\n" not in linked.read_bytes()
+
+
+def test_absorb_sync_writes_keeps_external_edits_pending():
+    before = {"a.md": (1, 10), "b.md": (1, 10), "gone.md": (1, 4)}
+    after = {"a.md": (2, 12), "b.md": (9, 20), "c.md": (3, 8)}
+    baseline = absorb_sync_writes(before, after, {"a.md"})
+    assert baseline["a.md"] == (2, 12)
+    assert baseline["gone.md"] == (1, 4)
+    assert "b.md" not in baseline
+    assert "c.md" not in baseline
+
+
+def test_watcher_ignores_sync_write_and_still_sees_an_external_edit(tmp_path: Path):
+    vault = tmp_path / "vault"
+    perm = vault / "30_Permanent"
+    perm.mkdir(parents=True)
+    own = perm / "ZTL - 01AAA - propria.md"
+    other = perm / "ZTL - 01BBB - alheia.md"
+    own.write_text("a\n", encoding="utf-8", newline="\n")
+    other.write_text("b\n", encoding="utf-8", newline="\n")
+    now = [0.0]
+    watcher = VaultWatcher(clock=lambda: now[0])
+    watcher.reset(vault)
+    before = snapshot_vault(vault)
+    own.write_text("a!\n", encoding="utf-8", newline="\n")
+    other.write_text("b!\n", encoding="utf-8", newline="\n")
+    after = snapshot_vault(vault)
+    watcher.reset(
+        vault,
+        baseline=absorb_sync_writes(before, after, {"30_Permanent/ZTL - 01AAA - propria.md"}),
+    )
+    now[0] = 10.0
+    assert not watcher.check(vault, interval=10.0, debounce=15.0)
+    now[0] = 30.0
+    assert watcher.check(vault, interval=10.0, debounce=15.0)
+
+    watcher.reset(vault)
+    own.write_text("a!!\n", encoding="utf-8", newline="\n")
+    after_own = snapshot_vault(vault)
+    before_own = {key: value for key, value in after_own.items() if not key.endswith("propria.md")}
+    before_own["30_Permanent/ZTL - 01AAA - propria.md"] = before[
+        "30_Permanent/ZTL - 01AAA - propria.md"
+    ]
+    watcher.reset(
+        vault,
+        baseline=absorb_sync_writes(
+            before_own, after_own, {"30_Permanent/ZTL - 01AAA - propria.md"}
+        ),
+    )
+    now[0] = 40.0
+    assert not watcher.check(vault, interval=10.0, debounce=0.0)
 
 
 def test_web_worker_auto_syncs_new_manual_note_once(tmp_path: Path, monkeypatch):

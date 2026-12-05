@@ -243,14 +243,16 @@ def source_notes_lines(db: Any, source_id: str | None, *, vault: Path | None = N
     return lines
 
 
-def write_book_notes_block(cfg: Any, db: Any, book: Any, *, refresh_siblings: bool = True) -> None:
+def write_book_notes_block(
+    cfg: Any, db: Any, book: Any, *, refresh_siblings: bool = True, written: set[str] | None = None
+) -> None:
     """Regrava o bloco de notas de leitura do SRC quando ele muda.
 
     Ao regravar um membro, regrava as irmãs: a nota nova aparece dos dois lados
     sem esperar o próximo sync. ``refresh_siblings=False`` evita o laço quando
     quem chama já percorre o grupo.
     """
-    _write_notes_block(cfg, db, book)
+    _write_notes_block(cfg, db, book, written=written)
     if not refresh_siblings:
         return
     from zettel.library.book_file import BookNotFound, load_book
@@ -261,10 +263,21 @@ def write_book_notes_block(cfg: Any, db: Any, book: Any, *, refresh_siblings: bo
             other = load_book(cfg, source_id)
         except BookNotFound:
             continue
-        _write_notes_block(cfg, db, other)
+        _write_notes_block(cfg, db, other, written=written)
 
 
-def _write_notes_block(cfg: Any, db: Any, book: Any) -> None:
+def _remember_book(cfg: Any, path: Path, written: set[str] | None) -> None:
+    """Vault-relative path of an SRC the shelf sync just saved."""
+    if written is None:
+        return
+    from zettel.stored_path import store_vault
+
+    stored = store_vault(Path(path), cfg.vault_path)
+    if stored.startswith("10_Sources/"):
+        written.add(stored)
+
+
+def _write_notes_block(cfg: Any, db: Any, book: Any, *, written: set[str] | None = None) -> None:
     from zettel.vault import MalformedManagedBlock, upsert_managed_block
 
     inner = "\n".join(source_notes_lines(db, book.source_id, vault=cfg.vault_path))
@@ -283,6 +296,7 @@ def _write_notes_block(cfg: Any, db: Any, book: Any) -> None:
     if body != book.body:
         book.body = body
         save_book(cfg, book, expected_version=book.version)
+        _remember_book(cfg, book.path, written)
 
 
 def _split_header(body: str) -> tuple[str, str]:
@@ -299,7 +313,7 @@ def _split_header(body: str) -> tuple[str, str]:
     return body[:start], body[start:]
 
 
-def ensure_shelf_defaults(cfg: Any, source_id: str) -> bool:
+def ensure_shelf_defaults(cfg: Any, source_id: str, *, written: set[str] | None = None) -> bool:
     """Código, formato e status numa fonte da estante que ainda não os tem."""
     try:
         book = load_book(cfg, source_id)
@@ -334,6 +348,7 @@ def ensure_shelf_defaults(cfg: Any, source_id: str) -> bool:
             changed = True
     if changed:
         save_book(cfg, book, expected_version=book.version)
+        _remember_book(cfg, book.path, written)
     return changed
 
 
@@ -353,13 +368,15 @@ def _shelf_ids(db: Any, cfg: Any, source_ids: list[str] | None) -> list[str]:
     return found
 
 
-def sync_library(cfg: Any, db: Any, source_ids: list[str] | None = None) -> LibrarySyncReport:
+def sync_library(
+    cfg: Any, db: Any, source_ids: list[str] | None = None, *, written: set[str] | None = None
+) -> LibrarySyncReport:
     """Espelho em dia, código nas fontes novas da estante e bloco de notas refeito."""
     refresh(db, cfg)
     report = LibrarySyncReport()
     ids = _shelf_ids(db, cfg, source_ids)
     for source_id in ids:
-        if ensure_shelf_defaults(cfg, source_id):
+        if ensure_shelf_defaults(cfg, source_id, written=written):
             report.shelved.append(source_id)
     refresh(db, cfg)
     for source_id in ids:
@@ -368,17 +385,19 @@ def sync_library(cfg: Any, db: Any, source_ids: list[str] | None = None) -> Libr
         except Exception:
             logger.warning("Estante: SRC %s nao encontrado para o bloco de notas", source_id)
             continue
-        write_book_notes_block(cfg, db, book)
+        write_book_notes_block(cfg, db, book, written=written)
     refresh(db, cfg)
     return report
 
 
-def safe_sync_library(cfg: Any, db: Any, source_ids: list[str] | None = None) -> dict[str, Any]:
+def safe_sync_library(
+    cfg: Any, db: Any, source_ids: list[str] | None = None, *, written: set[str] | None = None
+) -> dict[str, Any]:
     """``sync_library`` para quem não pode falhar por causa da estante (harvest, sync)."""
     from zettel.library.schema import LibrarySchemaError
 
     try:
-        return sync_library(cfg, db, source_ids).as_dict()
+        return sync_library(cfg, db, source_ids, written=written).as_dict()
     except LibrarySchemaError as exc:
         logger.warning("Estante nao sincronizada: %s", exc)
         return {"books_error": str(exc)}

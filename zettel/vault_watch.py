@@ -44,6 +44,28 @@ def snapshot_vault(vault_path: Path) -> dict[str, _Stat]:
     return snap
 
 
+def absorb_sync_writes(
+    before: dict[str, _Stat],
+    after: dict[str, _Stat],
+    written: set[str],
+) -> dict[str, _Stat]:
+    """Baseline after a sync: own writes count as clean, other edits stay pending.
+
+    A path the sync wrote, or that did not change, takes the post-sync stat.
+    A path whose stat changed and that the sync did not write is left out, so
+    the next check sees it. A path that disappeared without the sync deleting
+    it stays at the pre-sync stat, so the next check sees the removal.
+    """
+    baseline: dict[str, _Stat] = {}
+    for path, file_stat in after.items():
+        if path in written or before.get(path) == file_stat:
+            baseline[path] = file_stat
+    for path, file_stat in before.items():
+        if path not in after and path not in written:
+            baseline[path] = file_stat
+    return baseline
+
+
 def _sha256(path: Path) -> str | None:
     """SHA-256 of the file bytes. ``None`` when the file cannot be read."""
     digest = hashlib.sha256()

@@ -72,6 +72,7 @@ class _Run:
     # Note and MOC ids found in a file this run, and the rows whose file moved (#348).
     seen: set[str] = field(default_factory=set)
     moved: int = 0
+    vault_writes: set[str] = field(default_factory=set)
 
     def locate(
         self, row: dict | None, row_id: str, file_path: Path, update: Callable, *, vault: Path
@@ -239,9 +240,14 @@ def _sync_all(cfg: AppConfig, db: StateDB, vectors: _Vectors, *, prune: bool) ->
     from zettel.library.linking import safe_sync_library
 
     # The bookshelf mirror, orphaned LIVs relinked, their note blocks (ADR-068).
-    stats.update(safe_sync_library(cfg, db))
+    stats.update(safe_sync_library(cfg, db, written=run.vault_writes))
     stats.update(_link_notes(db, run))
-    repair = repair_permanent_links(db, vault=cfg.vault_path, vault_timezone=cfg.vault_timezone)
+    repair = repair_permanent_links(
+        db,
+        vault=cfg.vault_path,
+        vault_timezone=cfg.vault_timezone,
+        written=run.vault_writes,
+    )
     stats.update(repair)
     stats["failures"] = failures
     stats["embedding_pending"] = vectors.pending
@@ -249,6 +255,7 @@ def _sync_all(cfg: AppConfig, db: StateDB, vectors: _Vectors, *, prune: bool) ->
     from zettel.retention import flush
 
     stats["retention"] = flush(cfg, db)
+    stats["vault_writes"] = sorted(run.vault_writes)
 
     logger.info(
         "Sync manual: %d novas, %d atualizadas, %d sem alteração, %d com falha "
@@ -268,6 +275,26 @@ def _sync_all(cfg: AppConfig, db: StateDB, vectors: _Vectors, *, prune: bool) ->
     return stats
 
 
+def _remember_write(vault: Path, path: Path, written: set[str]) -> None:
+    """Record a vault-relative path the sync just wrote, for the watcher baseline."""
+    from zettel.stored_path import store_vault
+
+    stored = store_vault(path, vault)
+    if stored.startswith(
+        tuple(
+            f"{name}/"
+            for name in (
+                "10_Sources",
+                "20_Literature",
+                "30_Permanent",
+                "40_MOCs",
+                "50_Projetos",
+            )
+        )
+    ):
+        written.add(stored)
+
+
 def _stops_the_run(exc: Exception) -> bool:
     """A provider outage or a database error is not the note's fault: the next note fails too."""
     import sqlite3
@@ -282,6 +309,7 @@ def repair_permanent_links(
     *,
     vault: Path | None = None,
     vault_timezone: str = "America/Sao_Paulo",
+    written: set[str] | None = None,
 ) -> dict[str, int]:
     """Fix malformed ZTL wikilinks and rebuild auto-backlinks from the graph.
 
@@ -311,6 +339,8 @@ def repair_permanent_links(
         rewritten = rewrite_bare_permanent_wikilinks(content, lookup_path)
         if rewritten != content:
             path.write_text(rewritten, encoding="utf-8", newline="\n")
+            if vault is not None and written is not None:
+                _remember_write(vault, path, written)
             meta, body = parse_frontmatter(rewritten)
             embeddable = extract_embeddable_text(body)
             semantic_checksum = sha256_hex(normalize_text_for_hash(embeddable))
@@ -327,6 +357,8 @@ def repair_permanent_links(
             wikilinks_rewritten += 1
         if rebuild_auto_backlinks(db, note["note_id"], vault=vault, vault_timezone=vault_timezone):
             backlinks_rebuilt += 1
+            if vault is not None and written is not None:
+                _remember_write(vault, path, written)
     return {
         "wikilinks_rewritten": wikilinks_rewritten,
         "backlinks_rebuilt": backlinks_rebuilt,
@@ -361,9 +393,11 @@ def _sync_single_note(
         raise NoteRejected(str(exc)) from exc
 
     if note_type == "source":
-        return _sync_source(cfg, db, vectors, file_path, meta, body)
+        return _sync_source(cfg, db, vectors, file_path, meta, body, written=run.vault_writes)
     if note_type == "literature":
-        return _sync_literature(cfg, db, vectors, file_path, meta, body, run.claimed_chunks)
+        return _sync_literature(
+            cfg, db, vectors, file_path, meta, body, run.claimed_chunks, written=run.vault_writes
+        )
     if note_type == "permanent":
         return _sync_permanent(cfg, db, vectors, file_path, meta, body, run)
     if note_type == "moc":
@@ -453,6 +487,8 @@ def _sync_source(
     file_path: Path,
     meta: dict,
     body: str,
+    *,
+    written: set[str] | None = None,
 ) -> str:
     """Adopt a hand-created SRC note, or carry an edited one into SQLite (#346)."""
     from zettel.harvester.citekey import generate_citekey
@@ -468,7 +504,7 @@ def _sync_source(
         meta["source_id"] = source_id
         meta["type"] = "source"
         meta.setdefault("origin", "manual")
-        _rewrite_frontmatter(file_path, meta, body)
+        _rewrite_frontmatter(file_path, meta, body, vault=cfg.vault_path, written=written)
 
     title = str(meta.get("title") or file_path.stem)
     year = meta.get("year") if isinstance(meta.get("year"), int) else None
@@ -579,6 +615,8 @@ def _sync_literature(
     meta: dict,
     body: str,
     claimed_chunks: dict[str, Path],
+    *,
+    written: set[str] | None = None,
 ) -> str:
     """Adopt a hand-created LIT note (index or granular chunk).
 
@@ -647,7 +685,7 @@ def _sync_literature(
             note_type if note_type in ("literature", "literature_index") else "literature_index"
         )
         meta.setdefault("origin", "manual")
-        _rewrite_frontmatter(file_path, meta, body)
+        _rewrite_frontmatter(file_path, meta, body, vault=cfg.vault_path, written=written)
 
     full = file_path.read_text(encoding="utf-8")
     existing = db.get_source(source_id)
@@ -744,7 +782,7 @@ def _sync_permanent(
         meta["note_id"] = note_id
         meta["type"] = "permanent"
         meta.setdefault("origin", "manual")
-        _rewrite_frontmatter(file_path, meta, body)
+        _rewrite_frontmatter(file_path, meta, body, vault=cfg.vault_path, written=run.vault_writes)
 
     existing = db.get_note(note_id)
     run.locate(existing, note_id, file_path, db.update_note_path, vault=cfg.vault_path)
@@ -754,7 +792,7 @@ def _sync_permanent(
     if _is_pipeline_origin(meta):
         return "skipped"
 
-    body = _adopt_note_images(cfg, db, file_path, meta, body)
+    body = _adopt_note_images(cfg, db, file_path, meta, body, written=run.vault_writes)
 
     embeddable = extract_embeddable_text(body)
     semantic_checksum = sha256_hex(normalize_text_for_hash(embeddable))
@@ -800,7 +838,9 @@ def _sync_permanent(
     )
     if embedded:
         db.update_note_embedding(note_id, emb_hash, cfg.embedding.model)
-        _suggest_connections(cfg, db, vectors.index(), note_id, embeddable, file_path)
+        _suggest_connections(
+            cfg, db, vectors.index(), note_id, embeddable, file_path, written=run.vault_writes
+        )
 
     claim_concepts_for_note(db, note_id, meta, body)
     if not changed and not embedded:
@@ -814,6 +854,8 @@ def _adopt_note_images(
     file_path: Path,
     meta: dict,
     body: str,
+    *,
+    written: set[str] | None = None,
 ) -> str:
     """Adopt images pasted into a note whose frontmatter names a known source.
 
@@ -837,7 +879,7 @@ def _adopt_note_images(
         body,
     )
     if adopted and new_body != body:
-        _rewrite_frontmatter(file_path, meta, new_body)
+        _rewrite_frontmatter(file_path, meta, new_body, vault=cfg.vault_path, written=written)
         return new_body
     return body
 
@@ -858,7 +900,7 @@ def _sync_moc(
         meta["moc_id"] = moc_id
         meta["type"] = "moc"
         meta.setdefault("origin", "manual")
-        _rewrite_frontmatter(file_path, meta, body)
+        _rewrite_frontmatter(file_path, meta, body, vault=cfg.vault_path, written=run.vault_writes)
 
     run.locate(db.get_moc(moc_id), moc_id, file_path, db.update_moc_path, vault=cfg.vault_path)
     if _is_pipeline_origin(meta):
@@ -886,7 +928,7 @@ def _sync_moc(
     )
     from zettel.moc_backrefs import sync_moc_backrefs
 
-    sync_moc_backrefs(
+    for note_path in sync_moc_backrefs(
         db,
         moc_id,
         topic,
@@ -895,7 +937,8 @@ def _sync_moc(
         vault=cfg.vault_path,
         previous_body=previous_body,
         new_body=body,
-    )
+    ):
+        _remember_write(cfg.vault_path, note_path, run.vault_writes)
     return "new" if not existing else "updated"
 
 
@@ -906,6 +949,8 @@ def _suggest_connections(
     note_id: str,
     embeddable: str,
     file_path: Path,
+    *,
+    written: set[str] | None = None,
 ) -> None:
     """Suggest connections for a note via the auto-connections managed block.
 
@@ -929,14 +974,13 @@ def _suggest_connections(
         )
         links.append(f"- {wiki}")
 
-    if links:
-        safe_update_managed_blocks(
-            file_path,
-            {
-                "auto-connections": "\n".join(links),
-            },
-            vault_timezone=cfg.vault_timezone,
-        )
+    if links and safe_update_managed_blocks(
+        file_path,
+        {"auto-connections": "\n".join(links)},
+        vault_timezone=cfg.vault_timezone,
+    ):
+        if written is not None:
+            _remember_write(cfg.vault_path, file_path, written)
 
 
 def _strip_auto_blocks(body: str) -> str:
@@ -1075,12 +1119,16 @@ def _extract_body_edges(db: StateDB, note_id: str, body: str) -> tuple[int, int]
         for e in db.get_note_connections(note_id)
     }
     created = 0
+    from zettel.connector.links import WIKILINK_MANUAL_DESCRIPTION
+
     for target in sorted(targets):
         if not db.get_note(target):
             continue  # only link to notes the pipeline knows about
         if frozenset((note_id, target)) in connected_pairs:
             continue  # already connected (any type / direction): do not downgrade
-        db.upsert_note_connection(note_id, target, "related", "wikilink manual", origin="manual")
+        db.upsert_note_connection(
+            note_id, target, "related", WIKILINK_MANUAL_DESCRIPTION, origin="manual"
+        )
         connected_pairs.add(frozenset((note_id, target)))
         created += 1
     return created, removed
@@ -1104,9 +1152,18 @@ def rebuild_manual_edges(db: StateDB) -> dict[str, int]:
     return {"notes_scanned": scanned, "edges_created": created, "edges_removed": removed}
 
 
-def _rewrite_frontmatter(file_path: Path, meta: dict, body: str) -> None:
+def _rewrite_frontmatter(
+    file_path: Path,
+    meta: dict,
+    body: str,
+    *,
+    vault: Path | None = None,
+    written: set[str] | None = None,
+) -> None:
     """Rewrite a file with updated frontmatter."""
     from zettel.vault import compose_note
 
     content = compose_note(meta, body)
     file_path.write_text(content, encoding="utf-8", newline="\n")
+    if vault is not None and written is not None:
+        _remember_write(vault, file_path, written)

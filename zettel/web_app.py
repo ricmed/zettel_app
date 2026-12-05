@@ -870,6 +870,7 @@ class WebWorker:
         # Every run this job opens is linked to it in start_run (#311).
         run_link = current_web_job.set(job_id)
         pre_sync_snapshot = snapshot_vault(cfg.vault_path) if operation == "sync" else None
+        result: dict[str, Any] | None = None
         try:
             progress.emit(ProgressEvent("starting", f"Iniciando {operation}."))
             from zettel.config import env_file_path
@@ -957,7 +958,14 @@ class WebWorker:
                 if path is not None:
                     path.unlink(missing_ok=True)
             if succeeded and operation == "sync":
-                self._watcher.reset(cfg.vault_path, baseline=pre_sync_snapshot)
+                from zettel.vault_watch import absorb_sync_writes
+
+                written = set((result or {}).get("vault_writes") or [])
+                post_sync = snapshot_vault(cfg.vault_path)
+                self._watcher.reset(
+                    cfg.vault_path,
+                    baseline=absorb_sync_writes(pre_sync_snapshot or {}, post_sync, written),
+                )
             elif succeeded and operation == "restore":
                 self._watcher.reset(cfg.vault_path)
             if succeeded and operation == "harvest" and payload.get("review_id"):

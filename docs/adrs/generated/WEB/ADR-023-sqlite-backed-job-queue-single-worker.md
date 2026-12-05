@@ -94,4 +94,8 @@ When external file synchronization (e.g., Syncthing) delivers offline edits into
 
 ## Addendum (2026-12-05): mtime touch is not an edit (#477)
 
-`VaultWatcher` still polls `(mtime_ns, size)`. A stat change enqueues `sync` only when the SHA-256 of the file bytes differs from the hash stored for the baseline. The same bytes with a new mtime update the baseline and do not start the debounce. The full vault is hashed when the worker starts and the hash map is empty. Later polls `stat` every file and hash only the paths whose stat changed. After `sync`, the reset still adopts the pre-sync snapshot: hashes already taken for that stat are kept, and a path whose file still has the baseline stat is hashed if it was not. A file that moved on during the job keeps the pre-sync hash, so the next check can tell a touch from an edit that arrived mid-run.
+`VaultWatcher` still polls `(mtime_ns, size)`. A stat change enqueues `sync` only when the SHA-256 of the file bytes differs from the hash stored for the baseline. The same bytes with a new mtime update the baseline and do not start the debounce. The full vault is hashed when the worker starts and the hash map is empty. Later polls `stat` every file and hash only the paths whose stat changed. What the baseline contains after `sync` is #478.
+
+## Addendum (2026-12-05): sync writes are not a new edit (#478)
+
+After a successful `sync`, `absorb_sync_writes` builds the next baseline from the post-sync snapshot and the paths in `run_sync_manual`'s `vault_writes`. A path the sync wrote takes its post-sync stat, so that write does not enqueue another run. A path whose stat changed during the run and that the sync did not write is left out of the baseline, so the next check still sees it. A path that disappeared without the sync deleting it stays at the pre-sync stat, so the removal is still seen. `restore` still adopts the post-restore snapshot.
