@@ -186,6 +186,27 @@ def test_test_paths_cited_in_the_docs_exist(doc: Path):
     assert not missing, f"{doc.name} cita teste(s) inexistente(s): {', '.join(missing)}"
 
 
+CLAUDE_MD_MAX_BYTES = 80_000
+CLAUDE_MD_MAX_LINE = 1_500
+
+
+def test_claude_md_fits_agent_context():
+    """The agent loads only the first 100 KB; at 158 KB the conventions never arrived (#465)."""
+    text = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    size = len(text.encode("utf-8"))
+    assert size < CLAUDE_MD_MAX_BYTES, (
+        f"CLAUDE.md tem {size} bytes (limite {CLAUDE_MD_MAX_BYTES}). "
+        "Mova medicao e historico para o ADR, e inventario para docs/."
+    )
+    long_lines = [
+        n for n, line in enumerate(text.splitlines(), 1) if len(line) > CLAUDE_MD_MAX_LINE
+    ]
+    assert not long_lines, (
+        f"CLAUDE.md tem linha(s) acima de {CLAUDE_MD_MAX_LINE} caracteres: {long_lines}. "
+        "Quebre em itens ou mova o detalhe para o ADR."
+    )
+
+
 def test_only_the_adr_index_states_how_many_adrs_there_are():
     """A count copied into the README aged from 43 to 55 while the index said 58."""
     stale = [
