@@ -486,8 +486,9 @@ def _write_note(
 
     now = now_vault_iso(cfg.vault_timezone)
     tags = note_output.tags or cand.tags
-    # Never sliced. A title the rewrite could not fit is stored whole, and its
-    # filename slug skips the 100-character cap so the name is not cut either.
+    # Never sliced. A title the rewrite could not fit is stored whole. The
+    # filename slug skips the 100-character cap and stops on a hyphen inside
+    # the 255-byte path-component limit, so the write itself cannot fail.
     title = (note_output.title or "").strip() or (cand.thesis or "").strip() or "nota"
     slug_max = TITLE_MAX_CHARS if len(title) <= TITLE_MAX_CHARS else len(title)
     meta = {
