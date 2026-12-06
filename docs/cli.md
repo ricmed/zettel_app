@@ -63,6 +63,7 @@ O `run-all` encadeia `harvest → extract → review → summarize → connect �
 | [`status`](#status) | Estatísticas do pipeline |
 | [`doctor`](#doctor) | Diagnóstico de configuração e dependências |
 | [`db-report`](#db-report) | Tamanho e conteúdo de `state.db` e Chroma |
+| [`db-sync`](#db-sync) | Época do banco e adoção de um snapshot (`--seed-from`) |
 | [`run-all`](#run-all) | Pipeline completo |
 
 Todos aceitam `--config` / `-c` para apontar um YAML alternativo.
@@ -735,6 +736,23 @@ O comando recusa o pacote (caminho absoluto, `..`, mais de 100.000 membros ou ma
 Os membros são gravados por cima dos caminhos correspondentes. Em seguida, os `.md` que o banco tem e o disco não tem são recriados. Essa etapa não sobrescreve arquivo que já existe, inclusive nota manual.
 
 Se o backup não trouxe o Chroma, o comando avisa para rodar `zettel reindex --force` (ou apagar o diretório Chroma antes de um `zettel reindex`) e não roda o reindex. Sem `--force`, um Chroma que já estava no disco continua devolvendo vetores que o SQLite restaurado não tem.
+
+O restore troca `sync_epoch`. Quem restaurou passa a ser a fonte da verdade: a outra instância adota esse banco com `zettel db-sync --seed-from` e não faz rebase.
+
+---
+
+## `db-sync`
+
+```bash
+python -m zettel db-sync
+python -m zettel db-sync --export snap.db
+python -m zettel db-sync --seed-from snap.db
+python -m zettel db-sync --seed-from https://exemplo/snap.db
+```
+
+Sem flag, imprime `device_id` e `sync_epoch`. `--export` grava um snapshot consistente (`conn.backup`), com a tabela `embeddings`. `--seed-from` substitui o `state.db` local por esse snapshot, conserva a época de quem exportou e reconstrói o Chroma a partir dos vetores já gravados, sem chamar o provedor. Não há rebase: o que só existia do lado que adotou se perde.
+
+`init --reset` e `restore` geram uma época nova. Um `seed-from` não gera outra.
 
 ---
 

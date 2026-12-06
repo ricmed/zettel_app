@@ -137,6 +137,12 @@ def init(
     from zettel.rebuild import run_rebuild_vault
 
     db = get_db(cfg)
+    from zettel.sync_epoch import ensure_sync_identity, rotate_sync_epoch
+
+    if reset:
+        rotate_sync_epoch(db)
+    else:
+        ensure_sync_identity(db)
     # Missing files only (force=False). No embedding credential: this reads SQLite.
     written = run_rebuild_vault(cfg, db, force=False)["written"]
     index_line = f"[green]ChromaDB:[/green] {cfg.chroma_path}"

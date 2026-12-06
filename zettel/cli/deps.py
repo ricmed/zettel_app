@@ -54,6 +54,7 @@ MUTATING_COMMANDS = frozenset(
         "suggest-links",
         "new-note",
         "run-all",
+        "db-sync",
     }
 )
 

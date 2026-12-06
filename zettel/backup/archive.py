@@ -226,6 +226,9 @@ def restore_backup(
 
     database = StateDB(cfg.state_db_path)
     try:
+        from zettel.sync_epoch import rotate_sync_epoch
+
+        rotate_sync_epoch(database)
         if rotate_session:
             database.rotate_web_session_key()
         _phase(observer, "rebuild")
