@@ -1,0 +1,41 @@
+# ADR-075: State sync uses sqlite-sync
+
+**Status:** Accepted
+**Date:** 2026-12-06
+**Issue:** #493
+
+## Context
+
+The vault can move between the VPS and a PC. The SQLite state cannot: copying an open database corrupts it, and re-embedding on each machine is paid. The analysis in `docs_project/ANALISE-sincronizacao-bancos.md` compared a replication log in the application (option H) with sqlite-sync plus Postgres (option I). Option H was the recommendation unless a spike showed that sqlite-sync met the bar.
+
+## Spike
+
+`docs_project/SPIKE-sqlite-sync.md` records the result. sqlite-sync 1.2.4 passed:
+
+- `sqlitecloud/sqlite-sync-postgres:17` loads `cloudsync` and reports version 1.2.4.
+- The same version loads in CPython 3.12 on Windows (`cloudsync.dll`) and in Linux CPython 3.12 (`cloudsync.so`).
+- Three tables with foreign keys (`sources`, `chapters`, `chunks`) converge when two clients exchange `cloudsync_payload_encode` blobs and the hub applies them with `cloudsync_payload_apply`.
+- A delete beats a concurrent edit of the same row. `PRAGMA foreign_key_check` stays empty.
+- The repository `LICENSE` is Apache 2.0, which allows personal self-hosted use. A Node package README asks for a commercial contact before production or managed-service use. That sentence is not in the license.
+
+## Decision
+
+The replication engine is sqlite-sync (option I), in `zettel/db_sync/`. The binaries live under `zettel/resources/cloudsync/` with the upstream notice.
+
+The merge is the extension's CRDT (default algorithm `cls`). It is **not** the domain rules in section 9.2 of the analysis. In particular the CRDT does not implement "pipeline status only moves forward" or "a human edge decision beats `proposed`". What the spike and the tests do show is that a delete wins over a concurrent update, including a delete of an `llm_cache` key, and that two clients reach the same rows.
+
+`cloudsync_init` rejects a single-column `INTEGER PRIMARY KEY` and a `NOT NULL` column without `DEFAULT`. Those checks are skipped with the third argument `3` (flags 1 and 2). That is how `runs`, `llm_cache` and the rest of the synced tables are initialized.
+
+`cloudsync_network_init` is not called. It requires a managed database id from the SQLite Cloud dashboard. The hub the spike proved is the Postgres `cloudsync` extension: a client sends a payload, Postgres applies it, and the other client pulls `cloudsync_changes_select`. `converge` is that exchange between two SQLite connections, which is what the tests run. A later HTTP layer carries the same blobs.
+
+Tables that stay local: `web_jobs`, `web_job_runs`, `web_job_events`, `web_auth`, `web_harvest_reviews`, `chat_threads`, `chat_messages`, `app_meta`, `query_embeddings`. FTS and Chroma stay derived.
+
+## Consequences
+
+Two instances that exchange payloads converge, and a cache delete is not resurrected by a concurrent edit of that key. Status-only-forward and human-wins-proposed are not enforced by this merge. Foreign keys can still break if a column is filled with its `DEFAULT` mid-merge; the tests check `foreign_key_check` on the reduced schema and on the cache table.
+
+## References
+
+* `zettel/db_sync/`
+* `docs_project/SPIKE-sqlite-sync.md`
+* `docs_project/ANALISE-sincronizacao-bancos.md` sections 5.I and 9.2

@@ -1,0 +1,6 @@
+SQLite Sync 1.2.4 (cloudsync), Apache License 2.0.
+Upstream: https://github.com/sqliteai/sqlite-sync/releases/tag/1.2.4
+Files: cloudsync.dll (Windows x86_64), cloudsync.so (Linux x86_64 glibc).
+The project loads one of them with sqlite3.load_extension. It does not call
+cloudsync_network_init; that API expects a SQLite Cloud managed-database id.
+Replication uses cloudsync_payload_encode / cloudsync_payload_apply.

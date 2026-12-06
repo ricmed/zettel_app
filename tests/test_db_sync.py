@@ -1,0 +1,152 @@
+"""Two sqlite-sync clients converge, and a delete beats a concurrent edit."""
+
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from zettel.db_sync import converge, prepare
+from zettel.db_sync.extension import CloudSyncError, load_cloudsync
+from zettel.state import StateDB
+
+_SCHEMA = """
+CREATE TABLE sources (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE chapters (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (source_id) REFERENCES sources(id)
+);
+CREATE TABLE chunks (
+    id TEXT PRIMARY KEY,
+    chapter_id TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (chapter_id) REFERENCES chapters(id)
+);
+CREATE TABLE llm_cache (
+    call_checksum TEXT PRIMARY KEY,
+    request_json TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def _client() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    try:
+        load_cloudsync(conn)
+    except CloudSyncError as exc:
+        pytest.skip(str(exc))
+    conn.executescript(_SCHEMA)
+    prepare(conn)
+    return conn
+
+
+def _snapshot(conn: sqlite3.Connection) -> dict[str, list[tuple]]:
+    out: dict[str, list[tuple]] = {}
+    for table in ("sources", "chapters", "chunks", "llm_cache"):
+        cols = [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+        order = cols[0]
+        rows = conn.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+        out[table] = [tuple(row) for row in rows]
+    return out
+
+
+def _apply(conn: sqlite3.Connection, kind: str, n: int) -> None:
+    source, chapter, chunk, key = "s1", "c1", f"k{n}", f"h{n}"
+    if kind == "put_chunk":
+        conn.execute("INSERT OR IGNORE INTO sources (id, title) VALUES (?, '')", (source,))
+        conn.execute(
+            "INSERT OR IGNORE INTO chapters (id, source_id, title) VALUES (?, ?, '')",
+            (chapter, source),
+        )
+        conn.execute(
+            "INSERT INTO chunks (id, chapter_id, body) VALUES (?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+            (chunk, chapter, f"texto-{n}"),
+        )
+    elif kind == "edit_chunk":
+        conn.execute("UPDATE chunks SET body=? WHERE id=?", (f"edit-{n}", chunk))
+    elif kind == "del_chunk":
+        conn.execute("DELETE FROM chunks WHERE id=?", (chunk,))
+    elif kind == "put_cache":
+        conn.execute(
+            "INSERT INTO llm_cache (call_checksum, request_json, response_json, created_at) "
+            "VALUES (?, '{}', ?, 't') "
+            "ON CONFLICT(call_checksum) DO UPDATE SET response_json=excluded.response_json",
+            (key, f"resp-{n}"),
+        )
+    elif kind == "del_cache":
+        conn.execute("DELETE FROM llm_cache WHERE call_checksum=?", (key,))
+    conn.commit()
+
+
+def test_delete_wins_over_a_concurrent_edit_and_the_cache_delete_travels():
+    left, right = _client(), _client()
+    _apply(left, "put_chunk", 0)
+    _apply(left, "put_cache", 0)
+    converge(left, right)
+    assert _snapshot(left) == _snapshot(right)
+    assert left.execute("SELECT body FROM chunks WHERE id='k0'").fetchone()[0] == "texto-0"
+
+    left.execute("DELETE FROM chunks WHERE id='k0'")
+    left.execute("DELETE FROM llm_cache WHERE call_checksum='h0'")
+    right.execute("UPDATE chunks SET body='editado' WHERE id='k0'")
+    right.execute("UPDATE llm_cache SET response_json='novo' WHERE call_checksum='h0'")
+    left.commit()
+    right.commit()
+    converge(left, right)
+
+    assert _snapshot(left) == _snapshot(right)
+    assert left.execute("SELECT id FROM chunks").fetchall() == []
+    assert right.execute("SELECT call_checksum FROM llm_cache").fetchall() == []
+    assert left.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert right.execute("PRAGMA foreign_key_check").fetchall() == []
+    left.close()
+    right.close()
+
+
+def test_a_real_state_db_ships_an_llm_cache_delete(tmp_path):
+    origin = StateDB(tmp_path / "a.db")
+    other = StateDB(tmp_path / "b.db")
+    prepare(origin.conn)
+    prepare(other.conn)
+    origin.cache_llm_response("abc", '{"ok": true}', phase="extract", model="m")
+    converge(origin.conn, other.conn)
+    assert other.get_cached_llm_response("abc") == '{"ok": true}'
+    origin.delete_llm_cache(["abc"])
+    converge(origin.conn, other.conn)
+    assert other.get_cached_llm_response("abc") is None
+    origin.close()
+    other.close()
+
+
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(("left", "right")),
+            st.sampled_from(("put_chunk", "edit_chunk", "del_chunk", "put_cache", "del_cache")),
+            st.integers(min_value=0, max_value=2),
+        ),
+        max_size=16,
+    )
+)
+def test_random_edits_converge(ops):
+    left, right = _client(), _client()
+    clients = {"left": left, "right": right}
+    for side, kind, n in ops:
+        _apply(clients[side], kind, n)
+    converge(left, right)
+    assert _snapshot(left) == _snapshot(right)
+    assert left.execute("PRAGMA foreign_key_check").fetchall() == []
+    left.close()
+    right.close()

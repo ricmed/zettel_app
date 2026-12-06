@@ -1,0 +1,65 @@
+"""Replicate SQLite through sqlite-sync payloads.
+
+``cloudsync_network_init`` is not used: it asks for a SQLite Cloud database id.
+Two connections converge by exchanging ``cloudsync_payload_encode`` blobs and
+applying them with ``cloudsync_payload_apply``. A Postgres hub does the same
+apply on its ``cloudsync`` extension; this module is the client side of that
+exchange. The merge is the extension's CRDT (CLS), not the domain rules in
+section 9.2 of the sync analysis.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+from zettel.db_sync.extension import load_cloudsync
+from zettel.db_sync.tables import SKIP_SCHEMA_CHECKS, SYNC_TABLES
+
+_ENCODE = """
+SELECT cloudsync_payload_encode(
+    tbl, pk, col_name, col_value, col_version, db_version, site_id, cl, seq
+)
+FROM cloudsync_changes
+"""
+
+
+def prepare(conn: sqlite3.Connection) -> str:
+    """Load the extension and init every synced table that exists. Returns the version."""
+    version = load_cloudsync(conn)
+    present = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table in SYNC_TABLES:
+        if table not in present:
+            continue
+        conn.execute("SELECT cloudsync_init(?, 'cls', ?)", (table, SKIP_SCHEMA_CHECKS))
+    conn.commit()
+    return version
+
+
+def export_payload(conn: sqlite3.Connection) -> bytes | None:
+    """Every local change as one blob. Empty when this connection has none."""
+    row = conn.execute(_ENCODE).fetchone()
+    blob = row[0] if row else None
+    return blob or None
+
+
+def import_payload(conn: sqlite3.Connection, payload: bytes | None) -> None:
+    """Apply one peer blob. ``None`` and empty blobs are ignored."""
+    if not payload:
+        return
+    conn.execute("SELECT cloudsync_payload_apply(?)", (payload,))
+    conn.commit()
+
+
+def converge(left: sqlite3.Connection, right: sqlite3.Connection, *, rounds: int = 4) -> None:
+    """Push both ways until neither side still has a payload the other lacks.
+
+    Applying a payload can record the merge itself, so one exchange is not
+    always enough. Four rounds covered the spike's delete-versus-edit case.
+    """
+    for _ in range(rounds):
+        from_left = export_payload(left)
+        from_right = export_payload(right)
+        if from_left is None and from_right is None:
+            return
+        import_payload(right, from_left)
+        import_payload(left, from_right)

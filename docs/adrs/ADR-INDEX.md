@@ -1,4 +1,4 @@
-# zettel_app ADR Index (73 Decisions)
+# zettel_app ADR Index (74 Decisions)
 
 **Last Updated**: 2026-12-02  
 **Status**: Complete — 72 formal ADRs (001–073; 044 unused) across 13 modules
@@ -9,7 +9,7 @@
 
 | Module | Count | ADRs |
 |--------|-------|------|
-| **INFRA** | 16 | [001–008, 041–042, 052, 054, 058, 064–065, 072](#infra-core-infrastructure) |
+| **INFRA** | 17 | [001–008, 041–042, 052, 054, 058, 064–065, 072, 075](#infra-core-infrastructure) |
 | **RETRIEVAL** | 6 | [009–010, 036, 043, 047, 074](#retrieval-hybrid-search--graph) |
 | **HARVEST** | 8 | [011–014, 027, 033, 046, 057](#harvest-ingestion--paging) |
 | **EXTRACT** | 5 | [015, 034, 049–050, 069](#extract-literature-notes) |
@@ -162,6 +162,15 @@
 - **Date**: 2026-11-21
 - **Summary**: `zettel backup` / `zettel restore` write one encrypted `.zettelbak` (magic `ZETTELBAK1`, scrypt, AES-256-GCM) of the SQLite snapshot, Chroma unless `--no-chroma`, `.env` when present, and the named vault folders. The passphrase is not stored and has no argv flag. The whole archive is encrypted because it carries notes, API keys and `web_auth.session_key`. The page is `/backup` (the passphrase stays out of the job). No image blobs in SQLite, no automatic `reindex`.
 - **Link**: [`ADR-072-encrypted-backup-archive.md`](./generated/INFRA/ADR-072-encrypted-backup-archive.md)
+
+---
+
+### ADR-075: State sync uses sqlite-sync
+
+- **Status**: Accepted
+- **Date**: 2026-12-06
+- **Summary**: Two instances converge by exchanging sqlite-sync payloads. The merge is the extension's CRDT: a delete wins, including an `llm_cache` delete. It does not apply the domain status rules. Integer primary keys and NOT NULL columns without DEFAULT are initialized with the skip-check flag. `cloudsync_network_init` is not used.
+- **Link**: [`ADR-075-state-sync-uses-sqlite-sync.md`](./generated/INFRA/ADR-075-state-sync-uses-sqlite-sync.md)
 
 ---
 
@@ -718,7 +727,7 @@
 
 | Category | Count |
 |----------|-------|
-| **Total ADRs** | 73 |
+| **Total ADRs** | 74 |
 | **Accepted** | 71 |
 | **Needs Input** | 0 |
 | **Modules Covered** | 13 |
