@@ -123,8 +123,28 @@ def run_garden(
     begin_run(run_id)
     status = "completed"
     failures_before = _garden_failure_count(db)
+    granted: list[str] | None = None
     try:
-        moc_ids, report = _garden(cfg, db, idx, recreate=recreate, refit=refit, observer=observer)
+        from zettel.db_sync.lease import GARDEN_PHASE, take_lease
+
+        allowed: set[str] | None = None
+        if cfg.sync.role != "autonomous":
+            note_ids = [row["note_id"] for row in db.list_notes()]
+            granted = take_lease(cfg, db, "garden", [GARDEN_PHASE, *note_ids])
+            if granted is not None and GARDEN_PHASE not in granted:
+                logger.info("Garden sem reserva: outra instancia segura a fase")
+                return []
+            if granted is not None:
+                allowed = {item for item in granted if item != GARDEN_PHASE}
+        moc_ids, report = _garden(
+            cfg,
+            db,
+            idx,
+            recreate=recreate,
+            refit=refit,
+            observer=observer,
+            allowed_notes=allowed,
+        )
         report.llm_failures = _garden_failure_count(db) - failures_before
         db.save_garden_report(run_id, "garden", report.to_json())
         return moc_ids
@@ -132,6 +152,10 @@ def run_garden(
         status = "failed"
         raise
     finally:
+        if granted:
+            from zettel.db_sync.lease import drop_lease
+
+            drop_lease(cfg, db, "garden", granted)
         finish_pipeline_run(db, run_id, status)
 
 
@@ -183,6 +207,16 @@ def _check_taxonomy(cfg: AppConfig) -> None:
         raise
 
 
+def _notes_held(cluster_pairs, allowed: set[str]):
+    """Clusters lose notes another instance already reserved."""
+    held = []
+    for category, ids in cluster_pairs:
+        kept = [note_id for note_id in ids if note_id in allowed]
+        if kept:
+            held.append((category, kept))
+    return held
+
+
 def _garden(
     cfg: AppConfig,
     db: StateDB,
@@ -191,12 +225,15 @@ def _garden(
     recreate: bool,
     refit: bool = False,
     observer=None,
+    allowed_notes: set[str] | None = None,
 ) -> tuple[list[str], GardenReport]:
     from zettel.progress import report
 
     _check_taxonomy(cfg)
     llm = get_llm(cfg, "garden")
     cluster_pairs, cluster_report = _cluster_pairs(cfg, idx, observer, refit=refit)
+    if allowed_notes is not None:
+        cluster_pairs = _notes_held(cluster_pairs, allowed_notes)
     _log_cluster_report(cluster_report, len(cluster_pairs))
 
     if recreate:

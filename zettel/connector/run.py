@@ -107,8 +107,19 @@ def run_connect(
     run_id = db.start_run("connect")
     begin_run(run_id)
     run_status = "completed"
+    granted: list[str] | None = None
 
     try:
+        from zettel.db_sync.lease import take_lease
+
+        granted = take_lease(cfg, db, "connect", [c["concept_id"] for c in candidates])
+        if granted is not None:
+            allowed = set(granted)
+            candidates = [c for c in candidates if c.get("concept_id") in allowed]
+            if not candidates:
+                logger.info("Connect sem conceitos reservados")
+                return ConnectOutcome(note_ids=[])
+
         prompt_parts = load_prompt_parts(cfg.prompts_path / "permanent_note.md")
         spec = llm_phase(cfg, "connect")
         session = ConnectSession(
@@ -199,6 +210,10 @@ def run_connect(
         run_status = "failed"
         raise
     finally:
+        if granted:
+            from zettel.db_sync.lease import drop_lease
+
+            drop_lease(cfg, db, "connect", granted)
         idx.clear_query_embeddings()
         set_source(None)
         _record_source_costs(cfg, db)

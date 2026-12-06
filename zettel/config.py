@@ -653,6 +653,8 @@ class SyncConfig(BaseModel):
     upstream_url: str = ""
     # null usa web.auto_sync_interval_seconds. O watcher e o pull compartilham esse numero.
     interval_seconds: float | None = None
+    # Prazo da reserva de extract, connect, garden e summarize. O mesmo holder renova.
+    lease_seconds: float = Field(default=1800.0, gt=0)
 
 
 class ObsidianConfig(BaseModel):

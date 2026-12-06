@@ -72,6 +72,7 @@ EXPECTED_ROUTES = [
     ("GET", "/backup/arquivo/{job_id}"),
     ("POST", "/sync/push"),
     ("GET", "/sync/pull"),
+    ("POST", "/sync/lease"),
     ("GET", "/assets/{name}"),
     ("GET", "/projetos"),
     ("POST", "/projetos"),

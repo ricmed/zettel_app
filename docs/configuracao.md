@@ -286,6 +286,7 @@ sync:
   role: autonomous          # hub | replica | autonomous. A replica nao se promove.
   upstream_url: ""          # so a replica: URL do hub
   interval_seconds: null    # null usa web.auto_sync_interval_seconds
+  lease_seconds: 1800       # reserva de extract, connect, garden e summarize
 
 # ── Estante (ADR-068) ───────────────────────────────────────────────────
 library:
@@ -318,7 +319,7 @@ Notas de uso:
   Um vocabulário inválido é recusado ao carregar. O `doctor` mostra o erro, e `extract`, `connect` e `ask` seguem em modo conceito. `retrieval.article.academic_include_reflective` (padrão `false`) decide se as notas reflexivas entram no artigo acadêmico.
 - `decision.*` não é uma fase de LLM; veja [Camada de decisão tipada](#camada-de-decisão-tipada-typesafe-jev).
 - `web.*` controla retenção da fila, expiração de artigos pausados, permissões/hosts do `/mcp` ([interface-web.md](interface-web.md#mcp)) e o watcher de auto-sync do `vault/` (`auto_sync_interval_seconds: 0` desliga o watcher; o `config/config.yaml` operacional usa `10` s e debounce de `15` s; veja [sincronizacao.md](sincronizacao.md)).
-- `sync.role` é `hub` (responde `POST /sync/push` e `GET /sync/pull`), `replica` (puxa `sync.upstream_url` e não se promove se o hub cair) ou `autonomous` (padrão; as rotas respondem 409). O bearer é `ZETTEL_SYNC_TOKEN` (503 se o hub não tiver). `sync.interval_seconds: null` usa o mesmo número do watcher. Uma época diferente responde 409 e não faz rebase: `zettel db-sync --seed-from`.
+- `sync.role` é `hub` (responde `POST /sync/push` e `GET /sync/pull`), `replica` (puxa `sync.upstream_url` e não se promove se o hub cair) ou `autonomous` (padrão; as rotas respondem 409). O bearer é `ZETTEL_SYNC_TOKEN` (503 se o hub não tiver). `sync.interval_seconds: null` usa o mesmo número do watcher. Uma época diferente responde 409 e não faz rebase: `zettel db-sync --seed-from`. `POST /sync/lease` reserva os ids dessas fases por `sync.lease_seconds` (30 min, renovável pelo mesmo holder). A tabela `sync_leases` não replica. Sem resposta do hub, a fase roda sem reserva.
 
 ---
 

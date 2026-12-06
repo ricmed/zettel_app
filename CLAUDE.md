@@ -251,7 +251,7 @@ The citation is derived by code, never through the LLM. `resolve_citation(source
 
 ### LLM cost pre-flight (`preflight.py`, ADR-037)
 
-`/sync/push` and `/sync/pull` use `ZETTEL_SYNC_TOKEN` and only answer when `sync.role` is `hub`. A `replica` pulls `sync.upstream_url` and does not promote itself if the hub is down. `sync.interval_seconds: null` uses `web.auto_sync_interval_seconds` (ADR-075). `zettel/db_sync/` replicates synced tables with sqlite-sync payloads. The merge is the extension's CRDT: deletes win, including `llm_cache`. It does not enforce the domain status rules. `cloudsync_network_init` is not used.
+`/sync/push` and `/sync/pull` use `ZETTEL_SYNC_TOKEN` and only answer when `sync.role` is `hub`. A `replica` pulls `sync.upstream_url` and does not promote itself if the hub is down. `sync.interval_seconds: null` uses `web.auto_sync_interval_seconds` (ADR-075). `zettel/db_sync/` replicates synced tables with sqlite-sync payloads. The merge is the extension's CRDT: deletes win, including `llm_cache`. It does not enforce the domain status rules. `cloudsync_network_init` is not used. `POST /sync/lease` reserves extract, connect, garden and summarize ids on the hub (`sync_leases`, not replicated, `sync.lease_seconds`). A replica with no hub runs the phase anyway. Two connects that reach the hub do not both take the same concept (#495).
 
 `app_meta.sync_epoch` is a ULID. `restore` and `init --reset` mint a new one: that database is the source of truth, and `zettel db-sync --seed-from` replaces the other side with a `conn.backup` snapshot (embeddings included) and rebuilds Chroma from those rows without calling the provider. There is no rebase (ADR-072).
 

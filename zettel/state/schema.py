@@ -519,6 +519,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     FOREIGN KEY (thread_id) REFERENCES chat_threads(thread_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, message_id);
+
+-- Reservas das filas de LLM. So o hub decide; a tabela nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_leases (
+    phase      TEXT NOT NULL,
+    item_id    TEXT NOT NULL,
+    holder     TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (phase, item_id)
+);
 """
 
 # Added to an existing database on open. Declarations match SCHEMA_SQL.

@@ -94,19 +94,28 @@ def run_extract(
     begin_run(run_id)
     run_status = "completed"
     all_candidates: list[dict] = []
+    granted: list[str] | None = None
 
     try:
         from zettel.assets import describe_pending_assets
+        from zettel.db_sync.lease import take_lease
 
         described = describe_pending_assets(cfg, db, observer=observer)
         if described:
             logger.info("Imagens descritas nesta execucao: %d", described)
 
+        pending = db.get_chunks_by_status("pending")
+        granted = take_lease(cfg, db, "extract", [row["chunk_id"] for row in pending])
+        if granted is not None:
+            allowed = set(granted)
+            pending = [row for row in pending if row["chunk_id"] in allowed]
+            if not pending:
+                logger.info("Extract sem chunks reservados")
+                return all_candidates
+
         llm = get_llm(cfg, "extract")
         prompts = Prompt1Set(cfg)
         reading_modes = _reading_modes(cfg, db)
-
-        pending = db.get_chunks_by_status("pending")
         total = len(pending)
         logger.info("Chunks pendentes para extracao: %d", total)
         from zettel.progress import report
@@ -204,6 +213,10 @@ def run_extract(
         run_status = "failed"
         raise
     finally:
+        if granted:
+            from zettel.db_sync.lease import drop_lease
+
+            drop_lease(cfg, db, "extract", granted)
         set_source(None)
         tracker = get_tracker()
         if tracker:

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from zettel.web.security import sync_token, sync_token_ok
 
@@ -86,3 +89,43 @@ def sync_pull(request: Request) -> Response:
         media_type="application/octet-stream",
         headers={"X-Sync-Epoch": epoch, "X-Sync-Role": cfg.sync.role},
     )
+
+
+class LeaseBody(BaseModel):
+    """Ids a replica wants to consume, or to give back."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    phase: Literal["extract", "connect", "garden", "summarize"]
+    ids: list[str] = Field(default_factory=list, max_length=10000)
+    holder: str = Field(min_length=1, max_length=80)
+    release: bool = False
+
+
+@router.post("/sync/lease")
+def sync_lease(request: Request, body: LeaseBody) -> Response:
+    """Reserve queue ids on the hub. The same holder renews; anyone else waits."""
+    refused = _refuse(request)
+    if refused is not None:
+        return refused
+    from zettel.db_sync.lease import LeaseError, grant_lease, release_lease
+
+    cfg = request.app.state.service.cfg
+    db = request.app.state.service.db()
+    try:
+        if body.release:
+            release_lease(db, body.phase, body.ids, body.holder)
+            return JSONResponse({"released": body.ids})
+        try:
+            granted, expires = grant_lease(
+                db,
+                body.phase,
+                body.ids,
+                body.holder,
+                ttl_seconds=cfg.sync.lease_seconds,
+            )
+        except LeaseError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+        return JSONResponse({"granted": granted, "expires_at": expires})
+    finally:
+        db.close()

@@ -34,6 +34,10 @@ Tables that stay local: `web_jobs`, `web_job_runs`, `web_job_events`, `web_auth`
 
 Two instances that exchange payloads converge, and a cache delete is not resurrected by a concurrent edit of that key. Status-only-forward and human-wins-proposed are not enforced by this merge. Foreign keys can still break if a column is filled with its `DEFAULT` mid-merge; the tests check `foreign_key_check` on the reduced schema and on the cache table.
 
+## Addendum 2026-12-06
+
+`POST /sync/lease` (#495) reserves ids for `extract`, `connect`, `garden` and `summarize` on the hub for `sync.lease_seconds` (30 minutes, renewed by the same holder). `sync_leases` is local and is not in `SYNC_TABLES`. A replica whose hub does not answer runs the phase without a lease; that is the case the analysis already accepted for a local model or a hub outage. Two connects that both reach the hub do not both receive the same concept id, so they do not write two permanent notes for it. The phase releases its rows when it finishes. Garden also reserves a phase sentinel so two gardens do not both rewrite the MOCs.
+
 ## References
 
 * `zettel/db_sync/`

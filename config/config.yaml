@@ -486,6 +486,7 @@ sync:
   role: autonomous             # hub | replica | autonomous. A replica nao se promove.
   upstream_url: ""             # so a replica. URL do hub, sem barra no fim.
   interval_seconds: null       # null: web.auto_sync_interval_seconds
+  lease_seconds: 1800          # reserva de extract, connect, garden e summarize no hub
 
 # ── Obsidian (#345): templates e Templater gravados pelo init ──────────
 obsidian:
