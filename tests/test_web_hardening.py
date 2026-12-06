@@ -116,6 +116,7 @@ def test_restore_upload_is_the_only_route_above_26_mb():
     assert _call(limited, over) == (413, 0)
     assert _call(limited, over, path=RESTORE_UPLOAD_PATH) == (200, 1)
     assert _call(limited, over, path=SYNC_PUSH_PATH) == (200, 1)
+    assert _call(limited, over, path="/sync/blob/" + ("a" * 64)) == (200, 1)
     assert _call(limited, {"content-length": str(SYNC_BODY_BYTES + 1)}, path=SYNC_PUSH_PATH) == (
         413,
         0,

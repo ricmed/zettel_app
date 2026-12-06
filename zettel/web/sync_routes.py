@@ -56,6 +56,10 @@ def sync_push(request: Request, payload: bytes = Body(default=b"")) -> Response:
         enforce_tombstones(db)
         materialize_files(cfg, db)
         capture_files(cfg, db)
+        from zettel.db_sync.blobs import capture_vault_files, materialize_vault_files
+
+        materialize_vault_files(cfg, db)
+        capture_vault_files(cfg, db)
         if request.headers.get("x-sync-applied") == "1":
             ack_tombstones(db)
         outgoing = export_payload(db.conn) or b""
@@ -137,3 +141,31 @@ def sync_lease(request: Request, body: LeaseBody) -> Response:
         return JSONResponse({"granted": granted, "expires_at": expires})
     finally:
         db.close()
+
+
+@router.post("/sync/blob/{sha256}")
+def sync_blob_put(sha256: str, request: Request, payload: bytes = Body(default=b"")) -> Response:
+    """Store one content-addressed file. The hash has to match the bytes."""
+    refused = _refuse(request)
+    if refused is not None:
+        return refused
+    from zettel.db_sync.blobs import store_blob_bytes
+
+    cfg = request.app.state.service.cfg
+    if not store_blob_bytes(cfg, sha256, payload):
+        return Response("hash nao confere", status_code=400)
+    return Response(status_code=204)
+
+
+@router.get("/sync/blob/{sha256}")
+def sync_blob_get(sha256: str, request: Request) -> Response:
+    """The bytes for one hash. 404 when this hub has not stored them."""
+    refused = _refuse(request)
+    if refused is not None:
+        return refused
+    from zettel.db_sync.blobs import read_blob
+
+    data = read_blob(request.app.state.service.cfg, sha256)
+    if data is None:
+        return Response("blob ausente", status_code=404)
+    return Response(content=data, media_type="application/octet-stream")

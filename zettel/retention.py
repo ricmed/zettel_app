@@ -92,6 +92,8 @@ _VAULT_TOPS = frozenset(
         "50_Projetos",
         "90_Assets",
         "99_Templates",
+        ".obsidian",
+        ".claude",
     }
 )
 

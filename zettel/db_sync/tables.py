@@ -31,6 +31,7 @@ SYNC_TABLES: tuple[str, ...] = (
     "llm_failures",
     "review_events",
     "embeddings",
+    "vault_files",
 )
 
 # 1 = allow a single-column INTEGER primary key.

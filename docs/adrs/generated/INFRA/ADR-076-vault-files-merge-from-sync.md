@@ -24,6 +24,10 @@ Paths live on the row (`notes.path`, `mocs.path`, `projects.path`, `chunks.liter
 
 Two editors of different paragraphs end up with both paragraphs, on disk, after the next exchange. Two editors of the same line see both versions in the file. Turning the flag on does not by itself stop Syncthing: the rest of the vault (`00_Inbox/`, templates, `.obsidian/`, canvases) still moves there until that sidecar is removed.
 
+## Addendum 2026-12-06
+
+`vault_files` (#498) carries the path and the SHA-256 of `00_Inbox/`, `99_Templates/`, `.claude/skills/`, `*.canvas` and the JSON files under `.obsidian/`, including `graph.json`. The bytes live in `cache_path/sync-blobs/` and move through `GET` and `POST /sync/blob/{sha256}`. `workspace.json`, `workspace-mobile.json` and `.obsidian/cache` do not travel. The Syncthing service is gone from `docker-compose.yml`. A leftover `.sync-conflict` file is still ignored by the readers.
+
 ## References
 
 * `zettel/db_sync/files.py`

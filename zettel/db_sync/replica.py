@@ -69,6 +69,17 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
     from zettel.web.security import sync_token
 
     token = sync_token()
+    from zettel.db_sync.blobs import (
+        capture_vault_files,
+        fetch_blobs,
+        materialize_vault_files,
+        publish_blobs,
+    )
+
+    capture_vault_files(cfg, db)
+    published = publish_blobs(cfg, db, opener=opener)
+    if published:
+        return published
     _device, epoch = ensure_sync_identity(db)
     headers = {
         "Authorization": f"Bearer {token}",
@@ -95,6 +106,10 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
     from zettel.db_sync.cascade import ack_tombstones, enforce_tombstones
     from zettel.db_sync.files import capture_files, materialize_files
 
+    missed = fetch_blobs(cfg, db, opener=opener)
+    if missed:
+        return missed
+    materialize_vault_files(cfg, db)
     enforce_tombstones(db)
     materialize_files(cfg, db)
     capture_files(cfg, db)
@@ -120,6 +135,8 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
     if status != 200:
         return f"hub respondeu {status}"
     import_payload(db.conn, incoming)
+    fetch_blobs(cfg, db, opener=opener)
+    materialize_vault_files(cfg, db)
     enforce_tombstones(db)
     materialize_files(cfg, db)
     ack_tombstones(db)

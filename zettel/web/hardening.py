@@ -108,7 +108,7 @@ def _limit_for(default: int, method: str | None, path: str) -> int:
         return MCP_BODY_BYTES
     if method == "POST" and path == RESTORE_UPLOAD_PATH:
         return RESTORE_BODY_BYTES
-    if method == "POST" and path == SYNC_PUSH_PATH:
+    if method == "POST" and (path == SYNC_PUSH_PATH or path.startswith("/sync/blob/")):
         return SYNC_BODY_BYTES
     return default
 

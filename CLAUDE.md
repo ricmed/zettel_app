@@ -58,12 +58,7 @@ uv sync --extra cu126 # or --extra cpu; then uv run --no-sync (plain uv run drop
 uvicorn zettel.web:app --host 0.0.0.0 --port 5000
 
 # Web UI and CLI in Docker (TORCH_EXTRA=cpu|cu126; data/, vault/, config/ mounted).
-# Syncthing is the optional profile `syncthing`: plain `docker compose up -d`
-# does not start it. Enable with `--profile syncthing` or COMPOSE_PROFILES=syncthing
-# (set that variable on the Coolify resource). The GUI stays on 127.0.0.1:8384
-# (SSH tunnel). Set the GUI user and password there before adding the Coolify
-# domain https://sync-zettel.ricmed.dev
-# (Domains value https://sync-zettel.ricmed.dev:8384, internal port only).
+# The vault moves with the state sync (vault_files and /sync/blob), not Syncthing.
 docker compose up -d
 docker compose run --rm zettel python -m zettel <command>
 
@@ -251,7 +246,9 @@ The citation is derived by code, never through the LLM. `resolve_citation(source
 
 ### LLM cost pre-flight (`preflight.py`, ADR-037)
 
-`/sync/push` and `/sync/pull` use `ZETTEL_SYNC_TOKEN` and only answer when `sync.role` is `hub`. A `replica` pulls `sync.upstream_url` and does not promote itself if the hub is down. `sync.interval_seconds: null` uses `web.auto_sync_interval_seconds` (ADR-075). `zettel/db_sync/` replicates synced tables with sqlite-sync payloads. The merge is the extension's CRDT: deletes win, including `llm_cache`. It does not enforce the domain status rules. `cloudsync_network_init` is not used. `POST /sync/lease` reserves extract, connect, garden and summarize ids on the hub (`sync_leases`, not replicated, `sync.lease_seconds`). A replica with no hub runs the phase anyway. Two connects that reach the hub do not both take the same concept (#495). `sync.carry_note_bodies` (default off) flushes markdown into the row and writes it back with a three-way merge against local `sync_file_bases`; `90_Assets` travels by hash in `asset_blobs`. The row merge stays the sqlite-sync CRDT. Syncthing still carries the rest of the vault (ADR-076). A vault file that disappears deletes the row, manual or pipeline: a SRC takes its notes, a granular LIT takes its concepts and ZTLs and keeps the chunk, a ZTL takes its edges and hub MOC. The body lasts `sync.undelete_hours` for `sync-manual --undelete`. The marker blocks a recreated row until the peer sends `X-Sync-Applied` (ADR-030).
+`/sync/push` and `/sync/pull` use `ZETTEL_SYNC_TOKEN` and only answer when `sync.role` is `hub`. A `replica` pulls `sync.upstream_url` and does not promote itself if the hub is down. `sync.interval_seconds: null` uses `web.auto_sync_interval_seconds` (ADR-075). `zettel/db_sync/` replicates synced tables with sqlite-sync payloads. The merge is the extension's CRDT: deletes win, including `llm_cache`. It does not enforce the domain status rules. `cloudsync_network_init` is not used.
+
+`POST /sync/lease` reserves extract, connect, garden and summarize ids on the hub (`sync_leases`, not replicated, `sync.lease_seconds`). A replica with no hub runs the phase anyway. Two connects that reach the hub do not both take the same concept (#495). `sync.carry_note_bodies` (default off) flushes markdown into the row and writes it back with a three-way merge against local `sync_file_bases`; `90_Assets` travels by hash in `asset_blobs`. The row merge stays the sqlite-sync CRDT. `vault_files` plus `GET /sync/blob/{sha256}` carry `00_Inbox/`, templates, canvases, skills and `.obsidian/graph.json`. `workspace.json` and `.obsidian/cache` stay on the machine. Compose has no Syncthing service (ADR-076, #498). A vault file that disappears deletes the row, manual or pipeline: a SRC takes its notes, a granular LIT takes its concepts and ZTLs and keeps the chunk, a ZTL takes its edges and hub MOC. The body lasts `sync.undelete_hours` for `sync-manual --undelete`. The marker blocks a recreated row until the peer sends `X-Sync-Applied` (ADR-030).
 
 `app_meta.sync_epoch` is a ULID. `restore` and `init --reset` mint a new one: that database is the source of truth, and `zettel db-sync --seed-from` replaces the other side with a `conn.backup` snapshot (embeddings included) and rebuilds Chroma from those rows without calling the provider. There is no rebase (ADR-072).
 

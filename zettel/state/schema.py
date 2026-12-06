@@ -259,6 +259,12 @@ CREATE TABLE IF NOT EXISTS sync_file_bases (
     base_sha  TEXT NOT NULL
 );
 
+-- Resto do vault por hash. O byte fica em cache_path/sync-blobs, nao nesta tabela.
+CREATE TABLE IF NOT EXISTS vault_files (
+    path   TEXT PRIMARY KEY,
+    sha256 TEXT NOT NULL
+);
+
 -- Delete feito no Obsidian. O corpo dura undelete_hours. O marcador fica ate o par confirmar.
 CREATE TABLE IF NOT EXISTS sync_tombstones (
     kind       TEXT NOT NULL,

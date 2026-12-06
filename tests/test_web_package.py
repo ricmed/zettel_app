@@ -73,6 +73,8 @@ EXPECTED_ROUTES = [
     ("POST", "/sync/push"),
     ("GET", "/sync/pull"),
     ("POST", "/sync/lease"),
+    ("POST", "/sync/blob/{sha256}"),
+    ("GET", "/sync/blob/{sha256}"),
     ("GET", "/assets/{name}"),
     ("GET", "/projetos"),
     ("POST", "/projetos"),

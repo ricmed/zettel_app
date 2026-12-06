@@ -24,6 +24,8 @@ def test_null_interval_follows_the_vault_watcher():
 def test_replica_stays_replica_when_the_hub_is_down(tmp_path):
     cfg = AppConfig(
         state_db_path=tmp_path / "state.db",
+        vault_path=tmp_path / "vault",
+        cache_path=tmp_path / "cache",
         sync={"role": "replica", "upstream_url": "http://127.0.0.1:9"},
     )
     db = StateDB(cfg.state_db_path)
