@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS sources (
     -- CREATE TABLE IF NOT EXISTS não altera a tabela que já existe: um banco
     -- antigo ganha a coluna em StateDB._ensure_retention_columns.
     card_body            TEXT,
+    -- Caminho no vault da ficha e do indice. O texto viaja na coluna; o arquivo
+    -- e materializado a partir daqui quando sync.carry_note_bodies esta ligado.
+    card_path            TEXT,
+    lit_path             TEXT,
     origin               TEXT NOT NULL DEFAULT 'pipeline',
     document_type        TEXT,
     bibliography_json    TEXT,
@@ -239,6 +243,20 @@ CREATE TABLE IF NOT EXISTS assets (
     page_in_file    INTEGER,
     created_at      TEXT NOT NULL,
     FOREIGN KEY (source_id) REFERENCES sources(source_id)
+);
+
+-- Bytes das imagens, enderecados pelo hash. O arquivo em 90_Assets e so a copia.
+CREATE TABLE IF NOT EXISTS asset_blobs (
+    image_checksum TEXT PRIMARY KEY,
+    content        BLOB NOT NULL,
+    ext            TEXT NOT NULL DEFAULT ''
+);
+
+-- Base local da mescla em tres vias. Nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_file_bases (
+    path      TEXT PRIMARY KEY,
+    base_text TEXT NOT NULL,
+    base_sha  TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS llm_cache (
@@ -533,7 +551,11 @@ CREATE TABLE IF NOT EXISTS sync_leases (
 # Added to an existing database on open. Declarations match SCHEMA_SQL.
 # ``projects`` is a new table and arrives through CREATE TABLE IF NOT EXISTS.
 RETENTION_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
-    "sources": (("card_body", "TEXT"),),
+    "sources": (
+        ("card_body", "TEXT"),
+        ("card_path", "TEXT"),
+        ("lit_path", "TEXT"),
+    ),
     "chunks": (("literature_body", "TEXT"),),
     "notes": (("file_checksum", "TEXT"),),
     "mocs": (("file_checksum", "TEXT"),),

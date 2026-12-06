@@ -655,6 +655,9 @@ class SyncConfig(BaseModel):
     interval_seconds: float | None = None
     # Prazo da reserva de extract, connect, garden e summarize. O mesmo holder renova.
     lease_seconds: float = Field(default=1800.0, gt=0)
+    # Ligado, o push leva o markdown e as imagens e a materializacao mescla o disco.
+    # Desligado, o Syncthing continua dono dos arquivos.
+    carry_note_bodies: bool = False
 
 
 class ObsidianConfig(BaseModel):

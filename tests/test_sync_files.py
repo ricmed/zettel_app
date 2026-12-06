@@ -1,0 +1,91 @@
+"""Note files merge on disk. Images travel by hash."""
+
+from __future__ import annotations
+
+import hashlib
+
+from zettel.config import AppConfig
+from zettel.db_sync import converge, prepare
+from zettel.db_sync.files import atomic_write_text, materialize_files, merge_text
+from zettel.state import StateDB
+from zettel.vault import compose_note
+
+
+def test_edits_in_different_paragraphs_both_survive():
+    meta = {"title": "T"}
+    base = compose_note(meta, "Um.\n\nDois.\n")
+    local = compose_note(meta, "UM.\n\nDois.\n")
+    remote = compose_note(meta, "Um.\n\nTres.\n")
+    merged = merge_text(base, local, remote)
+    assert "UM." in merged
+    assert "Tres." in merged
+    assert "<<<<<<<" not in merged
+
+
+def test_the_same_line_keeps_both_sides():
+    meta = {"title": "T"}
+    base = compose_note(meta, "Um.\n")
+    merged = merge_text(base, compose_note(meta, "UM.\n"), compose_note(meta, "Um um.\n"))
+    assert "UM." in merged
+    assert "Um um." in merged
+
+
+def test_materialize_writes_the_merge_and_leaves_no_temp_file(tmp_path):
+    vault = tmp_path / "vault"
+    rel = "30_Permanent/nota.md"
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        sync={"carry_note_bodies": True},
+    )
+    db = StateDB(cfg.state_db_path)
+    meta = {"title": "T"}
+    base = compose_note(meta, "Um.\n\nDois.\n")
+    path = vault / rel
+    atomic_write_text(path, compose_note(meta, "UM.\n\nDois.\n"))
+    db.conn.execute(
+        "INSERT INTO sync_file_bases (path, base_text, base_sha) VALUES (?, ?, ?)",
+        (rel, base, "base"),
+    )
+    db.conn.execute(
+        """INSERT INTO notes (
+               note_id, path, title, body, frontmatter_json, origin, created_at, updated_at
+           ) VALUES ('n1', ?, 'T', ?, ?, 'manual', '2026-12-06T00:00:00+00:00',
+                     '2026-12-06T00:00:00+00:00')""",
+        (rel, "Um.\n\nTres.\n", '{"title": "T"}'),
+    )
+    db.conn.commit()
+    materialize_files(cfg, db)
+    text = path.read_text(encoding="utf-8")
+    assert "UM." in text
+    assert "Tres." in text
+    assert not path.with_name(path.name + ".zettel-tmp").exists()
+    db.close()
+
+
+def test_a_carried_image_arrives_and_a_delete_removes_it(tmp_path):
+    right_vault = tmp_path / "right"
+    left = StateDB(tmp_path / "left.db")
+    right = StateDB(tmp_path / "right.db")
+    prepare(left.conn)
+    prepare(right.conn)
+    data = b"\x89PNG\r\n\x1a\nfake"
+    digest = hashlib.sha256(data).hexdigest()
+    left.conn.execute(
+        "INSERT INTO asset_blobs (image_checksum, content, ext) VALUES (?, ?, '.png')",
+        (digest, data),
+    )
+    left.conn.commit()
+    converge(left.conn, right.conn)
+    cfg = AppConfig(vault_path=right_vault, sync={"carry_note_bodies": True})
+    materialize_files(cfg, right)
+    written = list((right_vault / "90_Assets").glob("img-*.png"))
+    assert len(written) == 1
+    assert written[0].read_bytes() == data
+    left.conn.execute("DELETE FROM asset_blobs WHERE image_checksum=?", (digest,))
+    left.conn.commit()
+    converge(left.conn, right.conn)
+    materialize_files(cfg, right)
+    assert list((right_vault / "90_Assets").glob("img-*.png")) == []
+    left.close()
+    right.close()

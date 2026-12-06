@@ -82,6 +82,29 @@ def flush(cfg: AppConfig, db: StateDB) -> dict[str, int]:
     return stats
 
 
+_VAULT_TOPS = frozenset(
+    {
+        "00_Inbox",
+        "10_Sources",
+        "20_Literature",
+        "30_Permanent",
+        "40_MOCs",
+        "50_Projetos",
+        "90_Assets",
+        "99_Templates",
+    }
+)
+
+
+def vault_relative(path: Path) -> str:
+    """Path from the vault top folder, with ``/`` separators."""
+    parts = path.parts
+    for index, part in enumerate(parts):
+        if part in _VAULT_TOPS:
+            return "/".join(parts[index:])
+    return path.name
+
+
 def path_inside_vault(vault: Path, stored: str) -> Path | None:
     """Absolute path of ``stored`` when it stays inside ``vault``.
 
@@ -184,9 +207,9 @@ def _retain_note(
         return
     db.conn.execute(
         """UPDATE notes
-              SET body=?, frontmatter_json=?, file_checksum=?, updated_at=?
+              SET body=?, frontmatter_json=?, file_checksum=?, path=?, updated_at=?
             WHERE note_id=?""",
-        (body, frontmatter_json(meta), digest, db._now(), note_id),
+        (body, frontmatter_json(meta), digest, vault_relative(path), db._now(), note_id),
     )
     db._fts_index_note(note_id)
     db.conn.commit()
@@ -213,9 +236,9 @@ def _retain_moc(
         return
     db.conn.execute(
         """UPDATE mocs
-              SET body=?, frontmatter_json=?, file_checksum=?, updated_at=?
+              SET body=?, frontmatter_json=?, file_checksum=?, path=?, updated_at=?
             WHERE moc_id=?""",
-        (body, frontmatter_json(meta), digest, db._now(), moc_id),
+        (body, frontmatter_json(meta), digest, vault_relative(path), db._now(), moc_id),
     )
     db.conn.commit()
     stats["mocs"] += 1
@@ -245,8 +268,8 @@ def _walk_sources(db: StateDB, folder: Path, stats: dict[str, int]) -> None:
             stats["skipped"] += 1
             continue
         db.conn.execute(
-            "UPDATE sources SET card_body=?, updated_at=? WHERE source_id=?",
-            (text, db._now(), source_id),
+            "UPDATE sources SET card_body=?, card_path=?, updated_at=? WHERE source_id=?",
+            (text, vault_relative(path), db._now(), source_id),
         )
         db.conn.commit()
         stats["sources"] += 1
@@ -387,8 +410,8 @@ def _retain_granular(
         stats["skipped"] += 1
         return
     db.conn.execute(
-        "UPDATE chunks SET literature_body=? WHERE chunk_id=?",
-        (text, chunk["chunk_id"]),
+        "UPDATE chunks SET literature_body=?, literature_note_path=? WHERE chunk_id=?",
+        (text, vault_relative(path), chunk["chunk_id"]),
     )
     db.conn.commit()
     stats["literature"] += 1
@@ -407,8 +430,8 @@ def _retain_index(
         stats["skipped"] += 1
         return
     db.conn.execute(
-        "UPDATE sources SET lit_body=?, updated_at=? WHERE source_id=?",
-        (text, db._now(), source_id),
+        "UPDATE sources SET lit_body=?, lit_path=?, updated_at=? WHERE source_id=?",
+        (text, vault_relative(path), db._now(), source_id),
     )
     db.conn.commit()
     stats["literature_index"] += 1

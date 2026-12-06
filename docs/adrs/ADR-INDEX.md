@@ -1,4 +1,4 @@
-# zettel_app ADR Index (74 Decisions)
+# zettel_app ADR Index (75 Decisions)
 
 **Last Updated**: 2026-12-02  
 **Status**: Complete — 72 formal ADRs (001–073; 044 unused) across 13 modules
@@ -9,7 +9,7 @@
 
 | Module | Count | ADRs |
 |--------|-------|------|
-| **INFRA** | 17 | [001–008, 041–042, 052, 054, 058, 064–065, 072, 075](#infra-core-infrastructure) |
+| **INFRA** | 18 | [001–008, 041–042, 052, 054, 058, 064–065, 072, 075–076](#infra-core-infrastructure) |
 | **RETRIEVAL** | 6 | [009–010, 036, 043, 047, 074](#retrieval-hybrid-search--graph) |
 | **HARVEST** | 8 | [011–014, 027, 033, 046, 057](#harvest-ingestion--paging) |
 | **EXTRACT** | 5 | [015, 034, 049–050, 069](#extract-literature-notes) |
@@ -171,6 +171,15 @@
 - **Date**: 2026-12-06
 - **Summary**: Two instances converge by exchanging sqlite-sync payloads. The merge is the extension's CRDT: a delete wins, including an `llm_cache` delete. It does not apply the domain status rules. Integer primary keys and NOT NULL columns without DEFAULT are initialized with the skip-check flag. `cloudsync_network_init` is not used.
 - **Link**: [`ADR-075-state-sync-uses-sqlite-sync.md`](./generated/INFRA/ADR-075-state-sync-uses-sqlite-sync.md)
+
+---
+
+### ADR-076: Vault notes and images are materialized from the sync rows
+
+- **Status**: Accepted
+- **Date**: 2026-12-06
+- **Summary**: With `sync.carry_note_bodies`, markdown is flushed into the row before a payload and written back with a three-way merge against a local base. Images travel by SHA-256 in `asset_blobs` and land in `90_Assets/`. The row merge stays the sqlite-sync CRDT. Syncthing still carries the rest of the vault.
+- **Link**: [`ADR-076-vault-files-merge-from-sync.md`](./generated/INFRA/ADR-076-vault-files-merge-from-sync.md)
 
 ---
 
@@ -727,7 +736,7 @@
 
 | Category | Count |
 |----------|-------|
-| **Total ADRs** | 74 |
+| **Total ADRs** | 75 |
 | **Accepted** | 71 |
 | **Needs Input** | 0 |
 | **Modules Covered** | 13 |

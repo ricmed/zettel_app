@@ -92,6 +92,10 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
         return "epoca diferente; rode db-sync --seed-from. O papel continua replica."
     prepare(db.conn)
     import_payload(db.conn, body)
+    from zettel.db_sync.files import capture_files, materialize_files
+
+    materialize_files(cfg, db)
+    capture_files(cfg, db)
     outgoing = export_payload(db.conn) or b""
     try:
         push = Request(  # noqa: S310
@@ -110,4 +114,5 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
     if status != 200:
         return f"hub respondeu {status}"
     import_payload(db.conn, incoming)
+    materialize_files(cfg, db)
     return "sincronizado"

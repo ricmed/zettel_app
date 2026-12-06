@@ -20,6 +20,7 @@ SYNC_TABLES: tuple[str, ...] = (
     "projects",
     "moc_discards",
     "assets",
+    "asset_blobs",
     "llm_cache",
     "decision_shadow",
     "note_connections",

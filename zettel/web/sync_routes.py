@@ -50,6 +50,10 @@ def sync_push(request: Request, payload: bytes = Body(default=b"")) -> Response:
     try:
         prepare(db.conn)
         import_payload(db.conn, payload)
+        from zettel.db_sync.files import capture_files, materialize_files
+
+        materialize_files(cfg, db)
+        capture_files(cfg, db)
         outgoing = export_payload(db.conn) or b""
         epoch = _epoch(db)
     finally:

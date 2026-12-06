@@ -1,0 +1,392 @@
+"""Materialize note files and images after a sqlite-sync exchange.
+
+The row merge stays the extension's CRDT. The file on disk is a three-way
+merge of the last materialized base, the current file and the text that
+arrived in the row. ``sync.carry_note_bodies`` gates this. While it is off,
+Syncthing still owns the vault files. Images travel by hash in ``asset_blobs``
+and land in ``90_Assets/`` under the content-addressed name.
+"""
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+
+from zettel.config import AppConfig
+from zettel.hashing import short_hash
+from zettel.retention import path_inside_vault, vault_relative
+from zettel.state import StateDB
+from zettel.vault import MalformedFrontmatter, compose_note, parse_frontmatter_strict
+
+_ASSET_NAME = re.compile(r"img-[0-9a-f]{16}\.[A-Za-z0-9]+$")
+
+
+def capture_files(cfg: AppConfig, db: StateDB) -> None:
+    """Copy the vault into the rows that the next payload will carry."""
+    if not cfg.sync.carry_note_bodies:
+        return
+    from zettel.retention import flush
+
+    flush(cfg, db)
+    _capture_assets(cfg, db)
+
+
+def materialize_files(cfg: AppConfig, db: StateDB) -> None:
+    """Write rows onto the vault. A local edit and a remote edit both survive."""
+    if not cfg.sync.carry_note_bodies:
+        return
+    vault = Path(cfg.vault_path)
+    _materialize_split(db, vault, "notes", "note_id", "path")
+    _materialize_split(db, vault, "mocs", "moc_id", "path")
+    _materialize_split(db, vault, "projects", "project_id", "path")
+    _materialize_whole(
+        db,
+        vault,
+        "SELECT chunk_id, literature_note_path, literature_body FROM chunks "
+        "WHERE literature_note_path IS NOT NULL AND literature_body IS NOT NULL",
+        "chunk_id",
+        "literature_note_path",
+        "literature_body",
+        "UPDATE chunks SET literature_body=?, literature_note_path=? WHERE chunk_id=?",
+    )
+    _materialize_whole(
+        db,
+        vault,
+        "SELECT source_id, card_path, card_body FROM sources "
+        "WHERE card_path IS NOT NULL AND card_body IS NOT NULL",
+        "source_id",
+        "card_path",
+        "card_body",
+        "UPDATE sources SET card_body=?, card_path=? WHERE source_id=?",
+    )
+    _materialize_whole(
+        db,
+        vault,
+        "SELECT source_id, lit_path, lit_body FROM sources "
+        "WHERE lit_path IS NOT NULL AND lit_body IS NOT NULL",
+        "source_id",
+        "lit_path",
+        "lit_body",
+        "UPDATE sources SET lit_body=?, lit_path=? WHERE source_id=?",
+    )
+    _materialize_assets(cfg, db)
+
+
+def merge_text(base: str | None, local: str | None, remote: str) -> str:
+    """Three-way merge. Frontmatter keys first, then body lines.
+
+    A missing file is an empty local side. A missing base merges the two
+    texts against an empty ancestor.
+    """
+    if local is None:
+        return remote
+    if base is None:
+        base = local if local == remote else ""
+        if local == remote:
+            return local
+    if local == base:
+        return remote
+    if remote in (base, local):
+        return local
+    try:
+        base_meta, base_body = parse_frontmatter_strict(base)
+        local_meta, local_body = parse_frontmatter_strict(local)
+        remote_meta, remote_body = parse_frontmatter_strict(remote)
+    except MalformedFrontmatter:
+        return _join(merge_lines(_lines(base), _lines(local), _lines(remote)))
+    meta = merge_maps(base_meta, local_meta, remote_meta)
+    body = _join(merge_lines(_lines(base_body), _lines(local_body), _lines(remote_body)))
+    if not meta:
+        return body
+    return compose_note(meta, body)
+
+
+def merge_lines(base: list[str], local: list[str], remote: list[str]) -> list[str]:
+    """Line merge. A line edited on only one side is kept. Both sides stay on a clash."""
+    if local == base:
+        return list(remote)
+    if remote in (base, local):
+        return list(local)
+    return _stitch(base, _hunks(base, local), _hunks(base, remote))
+
+
+def merge_maps(base: dict, local: dict, remote: dict) -> dict:
+    """Key-wise three-way merge. A clash keeps the local value and records the remote one."""
+    merged: dict = {}
+    for key in (
+        list(base)
+        + [key for key in local if key not in base]
+        + [key for key in remote if key not in base and key not in local]
+    ):
+        b = base.get(key, _MISSING)
+        left = local.get(key, _MISSING)
+        right = remote.get(key, _MISSING)
+        if left == right:
+            if left is not _MISSING:
+                merged[key] = left
+            continue
+        if left == b:
+            if right is not _MISSING:
+                merged[key] = right
+            continue
+        if right == b:
+            if left is not _MISSING:
+                merged[key] = left
+            continue
+        if isinstance(left, dict) and isinstance(right, dict) and isinstance(b, dict):
+            merged[key] = merge_maps(b, left, right)
+            continue
+        merged[key] = left
+        merged[f"{key}__remoto"] = None if right is _MISSING else right
+    return merged
+
+
+class _Missing:
+    pass
+
+
+_MISSING = _Missing()
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Write UTF-8 with LF, then replace the destination."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".zettel-tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8", newline="\n")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".zettel-tmp")
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def asset_relpath(checksum: str, ext: str) -> str:
+    """Same name ``zettel.assets`` writes: ``90_Assets/img-<16 hex><ext>``."""
+    suffix = ext if ext.startswith(".") else f".{ext}"
+    return f"90_Assets/img-{short_hash(checksum, 16)}{suffix}"
+
+
+def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
+    vault = Path(cfg.vault_path)
+    rows = db._fetchall("SELECT path, image_checksum FROM assets")
+    for row in rows:
+        path = path_inside_vault(vault, row["path"] or "")
+        if path is None or not path.is_file():
+            continue
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        ext = path.suffix or ".bin"
+        db.conn.execute(
+            """INSERT INTO asset_blobs (image_checksum, content, ext)
+               VALUES (?, ?, ?)
+               ON CONFLICT(image_checksum) DO UPDATE SET
+                 content=excluded.content, ext=excluded.ext""",
+            (digest, data, ext),
+        )
+        if digest != row["image_checksum"]:
+            db.conn.execute(
+                "UPDATE assets SET image_checksum=? WHERE image_checksum=?",
+                (digest, row["image_checksum"]),
+            )
+    db.conn.commit()
+
+
+def _materialize_assets(cfg: AppConfig, db: StateDB) -> None:
+    vault = Path(cfg.vault_path)
+    kept: set[Path] = set()
+    for row in db._fetchall("SELECT image_checksum, content, ext FROM asset_blobs"):
+        rel = asset_relpath(row["image_checksum"], row["ext"] or ".bin")
+        path = path_inside_vault(vault, rel)
+        if path is None:
+            continue
+        kept.add(path)
+        data = bytes(row["content"])
+        if path.is_file() and path.read_bytes() == data:
+            continue
+        atomic_write_bytes(path, data)
+    folder = vault / "90_Assets"
+    if not folder.is_dir():
+        return
+    for path in folder.iterdir():
+        if path.is_file() and _ASSET_NAME.match(path.name) and path not in kept:
+            path.unlink()
+
+
+def _materialize_split(db: StateDB, vault: Path, table: str, id_col: str, path_col: str) -> None:
+    rows = db._fetchall(
+        f"SELECT {id_col}, {path_col}, body, frontmatter_json FROM {table} "
+        f"WHERE {path_col} IS NOT NULL"
+    )
+    for row in rows:
+        rel = row[path_col] or ""
+        path = path_inside_vault(vault, rel)
+        if path is None:
+            continue
+        try:
+            meta = json.loads(row["frontmatter_json"] or "{}")
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(meta, dict):
+            continue
+        received = compose_note(meta, row["body"] or "")
+        merged = _apply(db, path, rel, received)
+        if merged == received:
+            continue
+        try:
+            new_meta, body = parse_frontmatter_strict(merged)
+        except MalformedFrontmatter:
+            continue
+        digest = hashlib.sha256(merged.encode("utf-8")).hexdigest()
+        db.conn.execute(
+            f"UPDATE {table} SET body=?, frontmatter_json=?, file_checksum=? WHERE {id_col}=?",
+            (body, json.dumps(new_meta, ensure_ascii=False), digest, row[id_col]),
+        )
+    db.conn.commit()
+
+
+def _materialize_whole(
+    db: StateDB,
+    vault: Path,
+    query: str,
+    id_col: str,
+    path_col: str,
+    text_col: str,
+    update_sql: str,
+) -> None:
+    for row in db._fetchall(query):
+        rel = row[path_col] or ""
+        path = path_inside_vault(vault, rel)
+        if path is None or row[text_col] is None:
+            continue
+        merged = _apply(db, path, rel, row[text_col])
+        if merged == row[text_col]:
+            continue
+        db.conn.execute(update_sql, (merged, vault_relative(path), row[id_col]))
+    db.conn.commit()
+
+
+def _apply(db: StateDB, path: Path, rel: str, received: str) -> str:
+    local = path.read_text(encoding="utf-8") if path.is_file() else None
+    base_row = db._fetchone("SELECT base_text FROM sync_file_bases WHERE path=?", (rel,))
+    base = base_row["base_text"] if base_row else None
+    merged = merge_text(base, local, received)
+    if local != merged:
+        atomic_write_text(path, merged)
+    written = path.read_text(encoding="utf-8") if path.is_file() else merged
+    digest = hashlib.sha256(written.encode("utf-8")).hexdigest()
+    db.conn.execute(
+        """INSERT INTO sync_file_bases (path, base_text, base_sha) VALUES (?, ?, ?)
+           ON CONFLICT(path) DO UPDATE SET
+             base_text=excluded.base_text, base_sha=excluded.base_sha""",
+        (rel, written, digest),
+    )
+    return written
+
+
+def _lines(text: str) -> list[str]:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not normalized:
+        return []
+    return normalized.splitlines(keepends=True)
+
+
+def _join(lines: list[str]) -> str:
+    return "".join(lines)
+
+
+def _hunks(base: list[str], other: list[str]) -> list[tuple[int, int, list[str]]]:
+    hunks = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=base, b=other).get_opcodes():
+        if tag != "equal":
+            hunks.append((i1, i2, list(other[j1:j2])))
+    return hunks
+
+
+def _stitch(
+    base: list[str],
+    left: list[tuple[int, int, list[str]]],
+    right: list[tuple[int, int, list[str]]],
+) -> list[str]:
+    out: list[str] = []
+    pos = 0
+    i = j = 0
+    while i < len(left) or j < len(right):
+        take_left = j >= len(right) or (i < len(left) and left[i][0] <= right[j][0])
+        if take_left:
+            start, end, text = left[i]
+            i += 1
+            other = right
+            other_index = j
+            side = "L"
+        else:
+            start, end, text = right[j]
+            j += 1
+            other = left
+            other_index = i
+            side = "R"
+        if start < pos:
+            continue
+        out.extend(base[pos:start])
+        clash = _overlap(other, other_index, start, end)
+        if clash is None:
+            out.extend(_with_newline(text))
+            pos = end
+            continue
+        _ostart, oend, otext = clash
+        if side == "L":
+            j += 1
+            local, remote = text, otext
+        else:
+            i += 1
+            local, remote = otext, text
+        if local == remote:
+            out.extend(_with_newline(local))
+        else:
+            out.extend(_conflict(local, remote))
+        pos = max(end, oend)
+    out.extend(base[pos:])
+    return out
+
+
+def _overlap(hunks, index, start, end):
+    if index >= len(hunks):
+        return None
+    ostart, oend, text = hunks[index]
+    if ostart < end and start < oend:
+        return ostart, oend, text
+    if ostart == start:
+        return ostart, oend, text
+    return None
+
+
+def _with_newline(lines: list[str]) -> list[str]:
+    if not lines:
+        return []
+    if lines[-1].endswith("\n"):
+        return lines
+    return [*lines[:-1], lines[-1] + "\n"]
+
+
+def _conflict(local: list[str], remote: list[str]) -> list[str]:
+    return [
+        "<<<<<<< local\n",
+        *_with_newline(local),
+        "=======\n",
+        *_with_newline(remote),
+        ">>>>>>> remoto\n",
+    ]
