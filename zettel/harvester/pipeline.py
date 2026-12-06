@@ -18,7 +18,7 @@ from zettel.hashing import (
 )
 from zettel.index import VectorIndex
 from zettel.library.source_body import write_source_preserving
-from zettel.llm import LLMUnavailableError
+from zettel.llm import LLMUnavailableError, is_llm_unavailable
 from zettel.paging import (
     ContentPaging,
     assemble_printed_pages,
@@ -72,11 +72,19 @@ class HarvestDeclined(Exception):
     or a modified file kept as it was. The message names the file and why (#316).
     """
 
-    def __init__(self, reason: str, message: str, source_id: str | None = None):
+    def __init__(
+        self,
+        reason: str,
+        message: str,
+        source_id: str | None = None,
+        *,
+        embedding_pending: bool = False,
+    ):
         super().__init__(message)
         self.reason = reason
         self.message = message
         self.source_id = source_id
+        self.embedding_pending = embedding_pending
 
 
 @dataclass
@@ -91,6 +99,9 @@ class HarvestOutcome:
     source_ids: list[str] = field(default_factory=list)
     skipped: list[HarvestSkip] = field(default_factory=list)
     declined: list[HarvestSkip] = field(default_factory=list)
+    # Sources whose card vector was not written (embedding outage). The next
+    # harvest that reaches the index writes it without re-chunking.
+    embedding_pending: list[str] = field(default_factory=list)
     # Bookshelf counters (books created/linked) from ``library.linking`` (ADR-068).
     library: dict[str, Any] = field(default_factory=dict)
 
@@ -118,8 +129,10 @@ def run_harvest(
 
     One unusable file does not stop the batch: extraction failures are collected
     in ``HarvestOutcome.skipped`` and the remaining inbox files are processed.
-    LLM unavailability is systemic: the current file is not persisted, the rest
-    of the inbox is left untouched, and ``LLMUnavailableError`` is raised.
+    A bibliography LLM outage is systemic: the current file is not persisted,
+    the rest of the inbox is left untouched, and ``LLMUnavailableError`` is
+    raised. The source-card embedding is the exception (ADR-059): an outage
+    still writes the chunks and lists the source in ``embedding_pending``.
     """
     outcome = HarvestOutcome()
     inbox = cfg.inbox_path
@@ -212,6 +225,8 @@ def run_harvest(
                     outcome.declined.append(
                         HarvestSkip(file_path, e.reason, e.message, e.source_id)
                     )
+                    if e.embedding_pending and e.source_id:
+                        outcome.embedding_pending.append(e.source_id)
                     report(observer, "harvest", e.message, current_item=file_path.name)
                     continue
                 except LLMUnavailableError as e:
@@ -223,6 +238,8 @@ def run_harvest(
                     break
                 if sid:
                     outcome.source_ids.append(sid)
+                    if stats.get("embedding_pending") and sid not in outcome.embedding_pending:
+                        outcome.embedding_pending.append(sid)
                     total_stats["text_len"] += stats.get("text_len", 0)
                     total_stats["chapters"] += stats.get("chapters", 0)
                     total_stats["chunks"] += stats.get("chunks", 0)
@@ -403,6 +420,7 @@ def _process_file(
                 "unchanged",
                 f"'{file_path.name}' já foi ingerido como {sid} e não mudou.",
                 sid,
+                embedding_pending=_source_embedding_still_pending(db, idx, sid),
             )
         return None, empty_stats
 
@@ -818,15 +836,7 @@ def _process_file(
         docling_config_hash=config_hash,
         db=db,
     )
-    idx.upsert_source(
-        source_id,
-        f"{title} -- {', '.join(authors)}",
-        {
-            "citekey": citekey,
-            "title": title,
-            "origin_type": origin_type,
-        },
-    )
+    source_embedded = _embed_source_open(idx, source_id, citekey, title, authors, origin_type)
 
     images = metadata.get("_images") or []
     if images:
@@ -906,7 +916,12 @@ def _process_file(
     )
     set_source(None)
 
-    stats = {"text_len": len(text), "chapters": len(chapters), "chunks": chunk_count}
+    stats = {
+        "text_len": len(text),
+        "chapters": len(chapters),
+        "chunks": chunk_count,
+        "embedding_pending": 0 if source_embedded else 1,
+    }
     logger.info(
         "Fonte processada: %s (%d capitulos, %d chunks, %d caracteres)",
         source_id,
@@ -1048,6 +1063,69 @@ def _prune_orphan_chapters(
         idx.delete_chunks(removed_chunks)
 
 
+def _author_names(authors: Any) -> list[str]:
+    if isinstance(authors, str):
+        try:
+            parsed = json.loads(authors or "[]")
+        except json.JSONDecodeError:
+            return []
+        authors = parsed
+    if not isinstance(authors, list):
+        return []
+    return [str(name) for name in authors if name is not None]
+
+
+def _embed_source_open(
+    idx: VectorIndex,
+    source_id: str,
+    citekey: str,
+    title: str,
+    authors: Any,
+    origin_type: str,
+    *,
+    only_if_missing: bool = False,
+) -> bool:
+    """Write the source-card vector. An outage returns False and harvest continues.
+
+    ``only_if_missing`` skips the provider when the id is already in ``sources``
+    (a later pass of an unchanged file). An error that is not an outage still
+    propagates (ADR-059, same boundary as sync-manual).
+    """
+    summary = f"{title} -- {', '.join(_author_names(authors))}"
+    metadata = {"citekey": citekey, "title": title, "origin_type": origin_type}
+    try:
+        if only_if_missing and source_id in idx.existing_ids("sources", [source_id]):
+            return True
+        idx.upsert_source(source_id, summary, metadata)
+    except Exception as exc:
+        if not is_llm_unavailable(exc):
+            raise
+        logger.warning(
+            "[SOURCE=%s] Embedding da fonte adiado (%s). O harvest segue; "
+            "o próximo passe com índice grava o vetor.",
+            source_id,
+            exc,
+        )
+        return False
+    return True
+
+
+def _source_embedding_still_pending(db: StateDB, idx: VectorIndex, source_id: str) -> bool:
+    """Retry the source vector when a later pass finds the file unchanged."""
+    src = db.get_source(source_id)
+    if not src:
+        return False
+    return not _embed_source_open(
+        idx,
+        source_id,
+        src.get("citekey") or "",
+        src.get("title") or "",
+        src.get("authors"),
+        src.get("origin_type") or "",
+        only_if_missing=True,
+    )
+
+
 def _complete_incomplete_source(
     cfg: AppConfig,
     db: StateDB,
@@ -1092,10 +1170,20 @@ def _complete_incomplete_source(
         processing_status="completed",
         total_chunks=chunk_count,
     )
+    embedded = _embed_source_open(
+        idx,
+        source_id,
+        src.get("citekey") or "",
+        src.get("title") or "",
+        src.get("authors"),
+        src.get("origin_type") or "",
+        only_if_missing=True,
+    )
     return source_id, {
         "text_len": len(src.get("extracted_text") or ""),
         "chapters": len(chapters),
         "chunks": chunk_count,
+        "embedding_pending": 0 if embedded else 1,
     }
 
 

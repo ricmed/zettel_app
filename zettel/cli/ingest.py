@@ -147,6 +147,14 @@ def harvest(
     except LLMUnavailableError as exc:
         exit_llm_unavailable(exc, db)
 
+    if outcome.embedding_pending:
+        console.print(
+            "[yellow]Fontes sem embedding da ficha "
+            f"({len(outcome.embedding_pending)}); o próximo harvest grava o vetor:[/yellow]"
+        )
+        for sid in outcome.embedding_pending:
+            console.print(f"  - {sid}")
+
     new_sources = outcome.source_ids
     if new_sources:
         console.print(f"[green]Fontes processadas: {len(new_sources)}[/green]")

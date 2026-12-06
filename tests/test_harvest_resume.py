@@ -182,3 +182,67 @@ def test_second_pass_drops_embedding_left_after_a_failed_delete(tmp_path):
     assert old.isdisjoint(live)
     assert set(idx.store["chunks"]) == live
     db.close()
+
+
+class _SourceDown(_Idx):
+    """Source-card embedding is unreachable; chunk writes still succeed."""
+
+    def upsert_source(self, source_id, summary, metadata):
+        raise ConnectionError("sem rede")
+
+
+def test_harvest_finishes_offline_when_source_embedding_is_down(tmp_path):
+    cfg = _cfg(tmp_path)
+    _write_book(cfg.inbox_path)
+    (cfg.inbox_path / "outro.md").write_text(
+        "# Outro\n\n" + ("Texto do segundo arquivo para um chunk. " * 8) + "\n",
+        encoding="utf-8",
+    )
+    db = StateDB(tmp_path / "state.db")
+    idx = _SourceDown()
+    outcome = run_harvest(cfg, db, idx, interactive=False, skip_biblio=True)
+
+    assert len(outcome.source_ids) == 2
+    assert outcome.embedding_pending == outcome.source_ids
+    assert not outcome.skipped
+    for sid in outcome.source_ids:
+        src = db.get_source(sid)
+        assert src["processing_status"] == "completed"
+        assert db.get_chunks_for_source(sid)
+        _assert_no_chapter_without_chunks(db, sid)
+    assert idx.store["sources"] == {}
+    db.close()
+
+
+def test_next_harvest_writes_the_pending_source_vector(tmp_path):
+    cfg = _cfg(tmp_path)
+    _write_book(cfg.inbox_path)
+    db = StateDB(tmp_path / "state.db")
+    down = _SourceDown()
+    first = run_harvest(cfg, db, down, interactive=False, skip_biblio=True)
+    sid = first.source_ids[0]
+    chunks_after = len(db.get_chunks_for_source(sid))
+    assert chunks_after
+    assert sid in first.embedding_pending
+
+    idx = _Idx()
+    second = run_harvest(cfg, db, idx, interactive=False, skip_biblio=True)
+    assert sid not in second.source_ids
+    assert second.embedding_pending == []
+    assert sid in idx.store["sources"]
+    assert len(db.get_chunks_for_source(sid)) == chunks_after
+    assert db.get_source(sid)["processing_status"] == "completed"
+    db.close()
+
+
+def test_source_embedding_bug_still_stops_the_file(tmp_path):
+    cfg = _cfg(tmp_path)
+    _write_book(cfg.inbox_path)
+    db = StateDB(tmp_path / "state.db")
+    idx = _Idx(fail_on={"upsert_source": (1, RuntimeError("bug no indice"))})
+    with pytest.raises(RuntimeError, match="bug no indice"):
+        run_harvest(cfg, db, idx, interactive=False, skip_biblio=True)
+    src = db.list_sources()[0]
+    assert src["processing_status"] == "in_progress"
+    assert db.get_chunks_for_source(src["source_id"]) == []
+    db.close()
