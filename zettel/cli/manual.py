@@ -316,7 +316,14 @@ def sync_manual(
         bool,
         typer.Option(
             "--prune",
-            help="Remover do banco, do indice e do grafo as notas manuais apagadas do vault",
+            help="Mantido: apagar o arquivo no vault ja remove a nota, manual ou do pipeline",
+        ),
+    ] = False,
+    undelete: Annotated[
+        bool,
+        typer.Option(
+            "--undelete",
+            help="Restaura arquivos apagados dentro de sync.undelete_hours e segue o sync",
         ),
     ] = False,
     yes: YesOption = False,
@@ -342,6 +349,12 @@ def sync_manual(
             f"de {gstats['notes_scanned']} nota(s) com corpo."
         )
 
+    if undelete:
+        from zettel.db_sync.cascade import undelete as restore_deleted
+
+        restored = restore_deleted(cfg, db)
+        console.print(f"[green]Restaurados:[/green] {len(restored)}")
+
     with console.status("[bold blue]Sincronizando notas manuais...", spinner="dots"):
         stats = run_sync_manual(cfg, db, lambda: get_idx(cfg, db=db, yes=yes), prune=prune)
 
@@ -361,11 +374,8 @@ def sync_manual(
     for item in missing:
         status = "removida" if item.get("pruned") else "arquivo ausente"
         console.print(f"[yellow]{item['kind'].upper()} {status}:[/yellow] {item['path']}")
-    kept = [m for m in missing if not m.get("pruned")]
-    if any(m["origin"] in ("pipeline", "hub_pipeline") for m in kept):
-        console.print("[dim]Notas do pipeline voltam com: zettel rebuild --what vault[/dim]")
-    if any(m["origin"] not in ("pipeline", "hub_pipeline") for m in kept):
-        console.print("[dim]Para tirar as manuais apagadas do banco: sync-manual --prune[/dim]")
+    if missing:
+        console.print("[dim]Para recuperar o texto dentro do prazo: sync-manual --undelete[/dim]")
 
     db.close()
 

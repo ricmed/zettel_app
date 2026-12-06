@@ -50,10 +50,14 @@ def sync_push(request: Request, payload: bytes = Body(default=b"")) -> Response:
     try:
         prepare(db.conn)
         import_payload(db.conn, payload)
+        from zettel.db_sync.cascade import ack_tombstones, enforce_tombstones
         from zettel.db_sync.files import capture_files, materialize_files
 
+        enforce_tombstones(db)
         materialize_files(cfg, db)
         capture_files(cfg, db)
+        if request.headers.get("x-sync-applied") == "1":
+            ack_tombstones(db)
         outgoing = export_payload(db.conn) or b""
         epoch = _epoch(db)
     finally:

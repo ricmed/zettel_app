@@ -658,6 +658,8 @@ class SyncConfig(BaseModel):
     # Ligado, o push leva o markdown e as imagens e a materializacao mescla o disco.
     # Desligado, o Syncthing continua dono dos arquivos.
     carry_note_bodies: bool = False
+    # Corpo guardado para sync-manual --undelete. O marcador do delete nao usa este prazo.
+    undelete_hours: float = Field(default=24.0, gt=0)
 
 
 class ObsidianConfig(BaseModel):

@@ -475,7 +475,7 @@ def doctor(config: ConfigOption = None):
             not gone,
             ", ".join(Path(g["path"]).name for g in gone[:5])
             + (f" e mais {len(gone) - 5}" if len(gone) > 5 else "")
-            + " (sync-manual --prune para as manuais)"
+            + " (sync-manual apaga em cascata; --undelete recupera o texto)"
             if gone
             else "toda nota e MOC do banco tem arquivo",
         )

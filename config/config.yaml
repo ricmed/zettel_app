@@ -488,6 +488,7 @@ sync:
   interval_seconds: null       # null: web.auto_sync_interval_seconds
   lease_seconds: 1800          # reserva de extract, connect, garden e summarize no hub
   carry_note_bodies: false     # true: notas e 90_Assets viajam no sync; o resto fica no Syncthing
+  undelete_hours: 24           # corpo do arquivo apagado no Obsidian; o marcador fica ate o par confirmar
 
 # ── Obsidian (#345): templates e Templater gravados pelo init ──────────
 obsidian:

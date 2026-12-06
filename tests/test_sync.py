@@ -997,7 +997,7 @@ def test_a_moved_pipeline_note_and_moc_follow_their_files(cfg, db):
     assert db.get_moc("M1")["path"] == f"40_MOCs/{moc.name}"
 
 
-def test_a_deleted_note_is_reported_and_pruned_only_when_asked(cfg, db):
+def test_a_deleted_note_is_removed_on_the_next_sync(cfg, db):
     from zettel.vault import read_managed_block
 
     idx = FakeVectorIndex()
@@ -1008,19 +1008,9 @@ def test_a_deleted_note_is_reported_and_pruned_only_when_asked(cfg, db):
     gone.unlink()
 
     stats = run_sync_manual(cfg, db, idx)
-    assert stats["missing"] == [
-        {
-            "kind": "nota",
-            "id": _A,
-            "path": f"30_Permanent/{gone.name}",
-            "origin": "manual",
-        }
-    ]
-    assert db.get_note(_A) is not None
-
-    stats = run_sync_manual(cfg, db, idx, prune=True)
 
     assert stats["pruned"] == 1
+    assert stats["missing"][0]["id"] == _A
     assert db.get_note(_A) is None
     assert deleted(idx, "permanent_notes") == [_A]
     assert db.get_note_connections(_B) == []
@@ -1030,14 +1020,20 @@ def test_a_deleted_note_is_reported_and_pruned_only_when_asked(cfg, db):
     assert run_sync_manual(cfg, db, idx)["missing"] == []
 
 
-def test_prune_leaves_a_deleted_pipeline_note_for_rebuild(cfg, db):
-    db.upsert_note(_C, None, str(cfg.vault_path / "30_Permanent" / "ZTL - sumiu.md"), body="c")
+def test_a_deleted_pipeline_note_can_be_undeleted(cfg, db):
+    from zettel.db_sync.cascade import undelete
 
-    stats = run_sync_manual(cfg, db, FakeVectorIndex(), prune=True)
+    path = cfg.vault_path / "30_Permanent" / "ZTL - sumiu.md"
+    db.upsert_note(_C, None, str(path), body="c")
 
-    assert stats["pruned"] == 0
-    assert [m["id"] for m in stats["missing"]] == [_C]
-    assert db.get_note(_C) is not None
+    stats = run_sync_manual(cfg, db, FakeVectorIndex())
+
+    assert stats["pruned"] == 1
+    assert db.get_note(_C) is None
+    restored = undelete(cfg, db)
+    assert restored
+    assert path.is_file()
+    assert "c" in path.read_text(encoding="utf-8")
 
 
 def test_pruning_a_deleted_manual_moc_clears_its_backrefs(cfg, db):
@@ -1064,9 +1060,9 @@ def test_cli_sync_manual_reports_and_prunes_missing_notes(cli_instance):
     cli_instance.run("sync-manual")
     note.unlink()
 
-    assert "sync-manual --prune" in cli_instance.run("sync-manual")
-    assert "Notas sem arquivo" in cli_instance.run("doctor")
-    assert "NOTA removida" in cli_instance.run("sync-manual", "--prune")
+    output = cli_instance.run("sync-manual")
+    assert "NOTA removida" in output
+    assert "undelete" in output
     db = cli_instance.db()
     try:
         assert db.list_notes() == []

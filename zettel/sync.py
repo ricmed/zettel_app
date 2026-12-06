@@ -1024,41 +1024,22 @@ def _stored_file_exists(stored: str, vault: Path | None) -> bool:
 def _missing_notes(
     cfg: AppConfig, db: StateDB, vectors: _Vectors, run: _Run, *, prune: bool
 ) -> dict[str, Any]:
-    """Report the notes and MOCs deleted from the vault; with ``prune``, drop the manual ones.
+    """Delete rows whose file is gone, manual and pipeline.
 
-    A pipeline note is only reported: ``zettel rebuild`` writes it back from
-    SQLite. A pruned note leaves SQLite, FTS, its edges and Chroma; a pruned MOC
-    first clears its backrefs from the notes it listed. The neighbours'
-    ``auto-backlinks`` are rebuilt by ``repair_permanent_links`` after this.
+    ``prune`` stays in the signature so older callers keep working. The file
+    delete is the decision. A neighbour's ``auto-backlinks`` are rebuilt by
+    ``repair_permanent_links`` after this. ``--undelete`` can write the body
+    back for ``sync.undelete_hours``.
     """
-    from zettel.moc_backrefs import clear_moc_backrefs
-    from zettel.topic_index import SCOPE_MOC
+    del prune
+    from zettel.db_sync.cascade import cascade_missing
 
-    missing = missing_note_files(db, run.seen, vault=cfg.vault_path)
-    pruned = 0
-    if prune:
-        removed_notes: list[str] = []
-        for item in missing:
-            if item["origin"] in PIPELINE_ORIGINS:
-                continue
-            if item["kind"] == "nota":
-                db.delete_note(item["id"])
-                removed_notes.append(item["id"])
-            else:
-                clear_moc_backrefs(
-                    db,
-                    db.get_moc(item["id"]),
-                    vault=cfg.vault_path,
-                    vault_timezone=cfg.vault_timezone,
-                )
-                db.delete_topic_index_scope(SCOPE_MOC, item["id"])
-                db.delete_mocs([item["id"]])
-            item["pruned"] = True
-            pruned += 1
-        idx = vectors.index()
-        if idx is not None and removed_notes:
-            idx.delete_permanent_notes(removed_notes)
-    return {"missing": missing, "pruned": pruned}
+    missing = cascade_missing(cfg, db, vault=cfg.vault_path, seen=set(run.seen))
+    removed_notes = [item["id"] for item in missing if item["kind"] == "nota"]
+    idx = vectors.index()
+    if idx is not None and removed_notes:
+        idx.delete_permanent_notes(removed_notes)
+    return {"missing": missing, "pruned": len(missing)}
 
 
 def linked_note_ids(body: str) -> set[str]:

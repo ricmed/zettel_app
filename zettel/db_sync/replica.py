@@ -92,8 +92,10 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
         return "epoca diferente; rode db-sync --seed-from. O papel continua replica."
     prepare(db.conn)
     import_payload(db.conn, body)
+    from zettel.db_sync.cascade import ack_tombstones, enforce_tombstones
     from zettel.db_sync.files import capture_files, materialize_files
 
+    enforce_tombstones(db)
     materialize_files(cfg, db)
     capture_files(cfg, db)
     outgoing = export_payload(db.conn) or b""
@@ -101,7 +103,11 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
         push = Request(  # noqa: S310
             f"{upstream}/sync/push",
             data=outgoing,
-            headers={**headers, "Content-Type": "application/octet-stream"},
+            headers={
+                **headers,
+                "Content-Type": "application/octet-stream",
+                "X-Sync-Applied": "1",
+            },
             method="POST",
         )
         with opener(push, timeout=30) as response:
@@ -114,5 +120,7 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
     if status != 200:
         return f"hub respondeu {status}"
     import_payload(db.conn, incoming)
+    enforce_tombstones(db)
     materialize_files(cfg, db)
+    ack_tombstones(db)
     return "sincronizado"

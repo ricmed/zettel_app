@@ -245,7 +245,7 @@ def _materialize_split(db: StateDB, vault: Path, table: str, id_col: str, path_c
             continue
         received = compose_note(meta, row["body"] or "")
         merged = _apply(db, path, rel, received)
-        if merged == received:
+        if merged is None or merged == received:
             continue
         try:
             new_meta, body = parse_frontmatter_strict(merged)
@@ -274,13 +274,17 @@ def _materialize_whole(
         if path is None or row[text_col] is None:
             continue
         merged = _apply(db, path, rel, row[text_col])
-        if merged == row[text_col]:
+        if merged is None or merged == row[text_col]:
             continue
         db.conn.execute(update_sql, (merged, vault_relative(path), row[id_col]))
     db.conn.commit()
 
 
-def _apply(db: StateDB, path: Path, rel: str, received: str) -> str:
+def _apply(db: StateDB, path: Path, rel: str, received: str) -> str | None:
+    from zettel.db_sync.cascade import path_blocked
+
+    if path_blocked(db, rel):
+        return None
     local = path.read_text(encoding="utf-8") if path.is_file() else None
     base_row = db._fetchone("SELECT base_text FROM sync_file_bases WHERE path=?", (rel,))
     base = base_row["base_text"] if base_row else None

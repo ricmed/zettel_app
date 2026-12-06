@@ -259,6 +259,17 @@ CREATE TABLE IF NOT EXISTS sync_file_bases (
     base_sha  TEXT NOT NULL
 );
 
+-- Delete feito no Obsidian. O corpo dura undelete_hours. O marcador fica ate o par confirmar.
+CREATE TABLE IF NOT EXISTS sync_tombstones (
+    kind       TEXT NOT NULL,
+    item_id    TEXT NOT NULL,
+    path       TEXT NOT NULL DEFAULT '',
+    body       TEXT NOT NULL DEFAULT '',
+    deleted_at TEXT NOT NULL,
+    acked      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, item_id)
+);
+
 CREATE TABLE IF NOT EXISTS llm_cache (
     call_checksum TEXT PRIMARY KEY,
     request_json  TEXT NOT NULL,
