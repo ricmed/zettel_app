@@ -1,4 +1,4 @@
-# zettel_app ADR Index (72 Decisions)
+# zettel_app ADR Index (73 Decisions)
 
 **Last Updated**: 2026-12-02  
 **Status**: Complete — 72 formal ADRs (001–073; 044 unused) across 13 modules
@@ -10,7 +10,7 @@
 | Module | Count | ADRs |
 |--------|-------|------|
 | **INFRA** | 16 | [001–008, 041–042, 052, 054, 058, 064–065, 072](#infra-core-infrastructure) |
-| **RETRIEVAL** | 5 | [009–010, 036, 043, 047](#retrieval-hybrid-search--graph) |
+| **RETRIEVAL** | 6 | [009–010, 036, 043, 047, 074](#retrieval-hybrid-search--graph) |
 | **HARVEST** | 8 | [011–014, 027, 033, 046, 057](#harvest-ingestion--paging) |
 | **EXTRACT** | 5 | [015, 034, 049–050, 069](#extract-literature-notes) |
 | **REVIEW** | 4 | [016–018, 045](#review-approval-gate) |
@@ -209,6 +209,15 @@
 - **Date**: 2026-09-03
 - **Summary**: A cheap term -> note map on two surfaces (an `auto-topic-index` managed block per MOC, mirrored into a `topic_index_terms` table), sharing one term-extraction rule with the skill export. A query term that matches routes the note back through the **same** relevance floor carrying a real vector distance (id-restricted Chroma query) — never as a bypass, which is the shape of a bug already fixed once in the BM25 path. Amendment (2026-09-10): the literature-index / source-scope surface is gone — it never seeded retrieval.
 - **Link**: [`ADR-036-topic-index-routing-not-representation.md`](./generated/RETRIEVAL/ADR-036-topic-index-routing-not-representation.md)
+
+---
+
+### ADR-074: Search without the query vector
+
+- **Status**: Accepted
+- **Date**: 2026-12-06
+- **Summary**: Title, acervo vocabulary and a borrowed vector join hybrid RRF even when the question is embedded. Without a query vector, `retrieval.novector_floor` (provisional 0.20) decides. The gold set calibrates that floor later.
+- **Link**: [`ADR-074-search-without-query-vector.md`](./generated/RETRIEVAL/ADR-074-search-without-query-vector.md)
 
 ---
 
@@ -709,7 +718,7 @@
 
 | Category | Count |
 |----------|-------|
-| **Total ADRs** | 72 |
+| **Total ADRs** | 73 |
 | **Accepted** | 71 |
 | **Needs Input** | 0 |
 | **Modules Covered** | 13 |

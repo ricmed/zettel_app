@@ -1077,6 +1077,25 @@ class VectorIndex:
             output.append(entry)
         return output[:n_results]
 
+    def query_similar_notes_by_vector(
+        self,
+        vector: list[float],
+        n_results: int = 5,
+        exclude_id: str | None = None,
+        *,
+        purpose: str = "densa",
+        where: dict[str, Any] | None = None,
+    ) -> list[dict]:
+        """Nearest notes to a vector this process already has. Does not embed."""
+        marker = "\x00zettel-vector"
+        self._query_vectors[marker] = _as_floats(vector)
+        try:
+            return self.query_similar_notes(
+                marker, n_results, exclude_id, purpose=purpose, where=where
+            )
+        finally:
+            self._query_vectors.pop(marker, None)
+
     def query_notes_by_ids(
         self,
         query_text: str,

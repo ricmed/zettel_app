@@ -482,6 +482,17 @@ CREATE TABLE IF NOT EXISTS embeddings (
     PRIMARY KEY (collection, item_id)
 );
 
+-- Vetor de uma pergunta ja embutida nesta maquina. Nao sincroniza: e cache local
+-- para repetir a busca densa quando o provedor nao responde.
+CREATE TABLE IF NOT EXISTS query_embeddings (
+    query_hash  TEXT PRIMARY KEY,
+    provider    TEXT NOT NULL,
+    model       TEXT NOT NULL,
+    dimensions  INTEGER NOT NULL,
+    vector      BLOB NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
 -- Marcador da migração da estante. A abertura do StateDB só derruba as tabelas
 -- antigas da estante depois que este marcador existe (a migração é quem o grava
 -- e quem derruba; isto cobre o processo que morre entre as duas coisas).

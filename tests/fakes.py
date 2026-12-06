@@ -268,6 +268,18 @@ class FakeVectorIndex:
         self._record("query_similar_notes", query_text)
         return self._hits("permanent_notes", n_results, exclude_id=exclude_id, where=where)
 
+    def query_similar_notes_by_vector(
+        self,
+        vector: list[float],
+        n_results: int = 5,
+        exclude_id: str | None = None,
+        *,
+        purpose: str = "densa",
+        where: dict[str, Any] | None = None,
+    ) -> list[dict]:
+        self._record("query_similar_notes_by_vector", len(vector))
+        return self.query_similar_notes("", n_results, exclude_id, purpose=purpose, where=where)
+
     def query_notes_by_ids(
         self,
         query_text: str,

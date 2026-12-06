@@ -376,6 +376,15 @@ retrieval:
     bm25_bypass_max_rank: 5
     bm25_bypass_min_coverage: 0.5  # mesma razao do piso de notas (ADR-003 addendum)
     absolute_min_similarity: -0.70  # cosseno; era 0.15 na escala (1+cos)/2 (ADR-058)
+  # Piso proprio da busca sem o vetor da pergunta. Provisorio, ainda sem gold set.
+  # Nao herda o piso denso (ADR-058). A medicao calibra este numero.
+  novector_floor:
+    enabled: true
+    min_vector_similarity: 0.20
+    bm25_hit_bypasses_floor: true
+    bm25_bypass_max_rank: 5
+    bm25_bypass_min_coverage: 0.5
+    absolute_min_similarity: -0.70
   graph_expansion:
     enabled: true                  # apos o piso, expande sementes pelas arestas tipadas
     max_hops: 5                    # saltos no grafo do ask/RAG (1 ja traz o GraphRAG leve)

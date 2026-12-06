@@ -766,6 +766,11 @@ class RetrievalConfig(BaseModel):
     chapter_floor: RelevanceFloorConfig = Field(
         default_factory=lambda: RelevanceFloorConfig(min_vector_similarity=0.40)
     )
+    # Piso da busca quando nao ha vetor da pergunta. Provisorio: a medicao
+    # do gold set (entrega seguinte) e quem calibra. Nao herda o piso denso.
+    novector_floor: RelevanceFloorConfig = Field(
+        default_factory=lambda: RelevanceFloorConfig(min_vector_similarity=0.20)
+    )
     ask: AskConfig = Field(default_factory=AskConfig)
     article: ArticleConfig = Field(default_factory=ArticleConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
