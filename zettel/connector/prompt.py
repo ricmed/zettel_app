@@ -49,6 +49,12 @@ class ConnectCandidateFailed(RuntimeError):
         self.concept_id = concept_id
 
 
+# A permanent-note title is one finished sentence. Over this, the model rewrites
+# it; the note is still written, with the original title whole, if that fails.
+TITLE_MAX_CHARS = 100
+_TITLE_REWRITES = 2
+
+
 @dataclass(frozen=True)
 class Prompt2Payload:
     """Everything Prompt 2 receives besides the candidate itself."""
@@ -293,6 +299,7 @@ def generate_permanent_note(
 
     if needs_ptbr_fix(f"{output.thesis} {output.definition} {output.limits}"):
         output = apply_ptbr_guard(cfg, db, llm, output)
+    output = ensure_title_length(cfg, db, llm, output)
     return output, cache_hit
 
 
@@ -414,6 +421,7 @@ def generate_split_note(
     )
     if needs_ptbr_fix(" ".join(getattr(draft, field) for field in _GUARDED_FIELDS)):
         draft = apply_ptbr_guard(cfg, db, llm, draft)
+    draft = ensure_title_length(cfg, db, llm, draft)
     draft.connections, link_hit = generate_note_links(
         cfg,
         db,
@@ -502,4 +510,127 @@ def apply_ptbr_guard(
         if is_llm_unavailable(e):
             raise LLMUnavailableError(str(e), phase="connect") from e
         logger.warning("Guardrail PT-BR falhou: %s", e)
+    return output
+
+
+def _collapse(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def title_is_acceptable(title: str, original: str) -> bool:
+    """A title fits when it is a finished phrase of at most ``TITLE_MAX_CHARS``.
+
+    A mechanical prefix of the long title is the model cutting the sentence
+    itself, so it does not count.
+    """
+    text = _collapse(title)
+    full = _collapse(original)
+    if not text or len(text) > TITLE_MAX_CHARS:
+        return False
+    return not (text != full and full.startswith(text))
+
+
+def note_title_messages(
+    cfg: AppConfig,
+    prompt_parts: PromptParts,
+    *,
+    thesis: str,
+    definition: str,
+    rejected_title: str,
+    previous_attempt: str,
+) -> tuple[str, str]:
+    """Fill ``note_title.md``. Returns ``(system, user)``."""
+    mapping = {
+        "language": cfg.language,
+        "thesis": thesis,
+        "definition": definition,
+        "rejected_title": rejected_title,
+        "previous_attempt": previous_attempt or "(nenhuma)",
+    }
+    system = fill_template(prompt_parts.system, mapping) if prompt_parts.system else ""
+    return system, fill_template(prompt_parts.user_template, mapping)
+
+
+def request_note_title(
+    cfg: AppConfig,
+    db: StateDB,
+    llm: Any,
+    *,
+    thesis: str,
+    definition: str,
+    rejected_title: str,
+    previous_attempt: str,
+) -> str:
+    """One cached rewrite. Raises ``LLMUnavailableError`` on an outage."""
+    parts = load_prompt_parts(cfg.prompts_path / "note_title.md")
+    system, user = note_title_messages(
+        cfg,
+        parts,
+        thesis=thesis,
+        definition=definition,
+        rejected_title=rejected_title,
+        previous_attempt=previous_attempt,
+    )
+    response_text, _hit = cached_call_llm(
+        cfg,
+        db,
+        "connect",
+        parts.full_template,
+        system,
+        user,
+        get_client=lambda: llm,
+        call=call_llm,
+        label="connect-title",
+    )
+    data = parse_llm_json(response_text)
+    if not isinstance(data, dict):
+        raise TypeError("reescrita do titulo nao e um objeto JSON")
+    return _collapse(str(data.get("title") or ""))
+
+
+def ensure_title_length(
+    cfg: AppConfig, db: StateDB, llm: Any, output: PermanentNoteLLMOutput
+) -> PermanentNoteLLMOutput:
+    """Keep a title that already fits. Otherwise ask for a new one, up to twice.
+
+    The note is never dropped and the title is never sliced. When both rewrites
+    miss, the original title stays whole and ``title_over_limit`` is set. A
+    provider outage still stops the phase.
+    """
+    original = _collapse(output.title)
+    output.title = original
+    if title_is_acceptable(original, original):
+        return output
+
+    previous = ""
+    for _attempt in range(_TITLE_REWRITES):
+        try:
+            proposed = request_note_title(
+                cfg,
+                db,
+                llm,
+                thesis=output.thesis,
+                definition=output.definition,
+                rejected_title=original,
+                previous_attempt=previous,
+            )
+        except LLMUnavailableError:
+            raise
+        except Exception as exc:
+            if is_llm_unavailable(exc):
+                raise LLMUnavailableError(str(exc), phase="connect") from exc
+            logger.warning("Reescrita do titulo falhou: %s", exc)
+            previous = ""
+            continue
+        if title_is_acceptable(proposed, original):
+            output.title = proposed
+            return output
+        previous = proposed
+
+    output.title_over_limit = True
+    logger.warning(
+        "Titulo acima de %d caracteres gravado inteiro (%d caracteres)",
+        TITLE_MAX_CHARS,
+        len(original),
+    )
     return output

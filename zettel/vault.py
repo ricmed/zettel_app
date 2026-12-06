@@ -1259,9 +1259,13 @@ def append_figure_embeds(body: str, paths: list[str]) -> str:
     return body.rstrip() + "\n\n" + insertion
 
 
-def note_filename(prefix: str, identifier: str, title: str) -> str:
-    """Build a standardized filename: PREFIX - ID - slug.md"""
-    slug = _slug(title) or "nota"
+def note_filename(prefix: str, identifier: str, title: str, *, slug_max: int = 100) -> str:
+    """Build a standardized filename: PREFIX - ID - slug.md.
+
+    ``slug_max`` is 100 for a title that already fits. A title kept whole because
+    it would not fit is slugged without that cap, so the filename is not cut.
+    """
+    slug = _slug(title, max_len=slug_max) or "nota"
     return f"{prefix} - {safe_vault_component(identifier)} - {slug}.md"
 
 

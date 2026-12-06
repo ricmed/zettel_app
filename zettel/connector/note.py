@@ -20,6 +20,7 @@ from zettel.citation import NoteCitation, citation_frontmatter, note_provenance,
 from zettel.config import AppConfig
 from zettel.connector import context, links
 from zettel.connector.prompt import (
+    TITLE_MAX_CHARS,
     ConnectCandidateFailed,
     ConnectRejected,
     Prompt2Payload,
@@ -361,6 +362,7 @@ def finish_candidate(
             "llm_cache_hit": cache_hit,
             **_thesis_review(cfg, thesis_similarity),
             **({"ptbr_guard": True} if note_output.ptbr_guard else {}),
+            **({"title_over_limit": True} if note_output.title_over_limit else {}),
         },
     )
     links.persist_and_backlink(
@@ -484,7 +486,10 @@ def _write_note(
 
     now = now_vault_iso(cfg.vault_timezone)
     tags = note_output.tags or cand.tags
-    title = note_output.title[:100] or cand.thesis[:60]
+    # Never sliced. A title the rewrite could not fit is stored whole, and its
+    # filename slug skips the 100-character cap so the name is not cut either.
+    title = (note_output.title or "").strip() or (cand.thesis or "").strip() or "nota"
+    slug_max = TITLE_MAX_CHARS if len(title) <= TITLE_MAX_CHARS else len(title)
     meta = {
         "type": "permanent",
         "note_id": note_id,
@@ -505,7 +510,9 @@ def _write_note(
     meta.update(judgement_frontmatter(cand))
     meta.update(reflection_frontmatter(cand))
 
-    note_path = cfg.vault_path / "30_Permanent" / note_filename("ZTL", note_id, title)
+    note_path = (
+        cfg.vault_path / "30_Permanent" / note_filename("ZTL", note_id, title, slug_max=slug_max)
+    )
     # The concept becomes resumable before the file exists, so a crash after the
     # write reuses this note_id instead of minting another ULID.
     db.upsert_concept(

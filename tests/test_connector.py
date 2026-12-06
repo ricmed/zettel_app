@@ -874,6 +874,111 @@ def test_ptbr_guard_reuses_the_sqlite_cache(monkeypatch, tmp_path):
     assert calls["n"] == 1
 
 
+def _title_cfg(tmp_path):
+    return AppConfig(
+        vault_path=tmp_path / "vault",
+        prompts_path=Path(__file__).resolve().parents[1] / "prompts",
+    )
+
+
+def _title_note(title: str):
+    from zettel.schemas import PermanentNoteLLMOutput
+
+    return PermanentNoteLLMOutput(
+        status="accepted",
+        title=title,
+        thesis="A variancia da perda cresce com o horizonte.",
+        definition="Sob media nula, o VaR de k periodos escala pela raiz de k.",
+    )
+
+
+def test_title_within_the_limit_is_not_rewritten(monkeypatch, tmp_path):
+    from zettel.connector.prompt import ensure_title_length
+
+    def _boom(*_a, **_k):
+        raise AssertionError("titulo curto nao pede reescrita")
+
+    monkeypatch.setattr("zettel.connector.prompt.call_llm", _boom)
+    output = ensure_title_length(
+        _title_cfg(tmp_path), _CacheDB(), object(), _title_note("VaR escala com a raiz do tempo")
+    )
+    assert output.title == "VaR escala com a raiz do tempo"
+    assert output.title_over_limit is False
+
+
+def test_overlong_title_is_replaced_by_a_finished_sentence(monkeypatch, tmp_path):
+    from zettel.connector.prompt import ensure_title_length
+
+    original = (
+        "Regulacoes governamentais operam por quatro mecanismos que moldam "
+        "rentabilidade e barreiras de entrada no setor inteiro"
+    )
+
+    def fake_call_llm(llm, user, system=None, **kwargs):
+        assert original in user
+        return '{"title": "Quatro mecanismos regulam rentabilidade e entrada"}'
+
+    monkeypatch.setattr("zettel.connector.prompt.call_llm", fake_call_llm)
+    output = ensure_title_length(_title_cfg(tmp_path), _CacheDB(), object(), _title_note(original))
+    assert output.title == "Quatro mecanismos regulam rentabilidade e entrada"
+    assert output.title_over_limit is False
+
+
+def test_a_cut_prefix_is_rejected_and_the_second_rewrite_is_kept(monkeypatch, tmp_path):
+    from zettel.connector.prompt import ensure_title_length
+
+    original = "A" * 40 + (
+        " regulacao molda rentabilidade e barreiras de entrada por quatro mecanismos"
+    )
+    answers = iter(
+        [
+            '{"title": "' + ("A" * 40) + '"}',
+            '{"title": "Quatro mecanismos de regulacao moldam a entrada"}',
+        ]
+    )
+
+    def fake_call_llm(llm, user, system=None, **kwargs):
+        return next(answers)
+
+    monkeypatch.setattr("zettel.connector.prompt.call_llm", fake_call_llm)
+    output = ensure_title_length(_title_cfg(tmp_path), _CacheDB(), object(), _title_note(original))
+    assert output.title == "Quatro mecanismos de regulacao moldam a entrada"
+    assert output.title_over_limit is False
+
+
+def test_two_failed_rewrites_keep_the_original_title_whole(monkeypatch, tmp_path):
+    from zettel.connector.prompt import ensure_title_length
+
+    original = "Titulo longo demais " * 8
+    original = original.strip()
+
+    def fake_call_llm(llm, user, system=None, **kwargs):
+        return '{"title": "' + ("ainda longo " * 12).strip() + '"}'
+
+    monkeypatch.setattr("zettel.connector.prompt.call_llm", fake_call_llm)
+    output = ensure_title_length(_title_cfg(tmp_path), _CacheDB(), object(), _title_note(original))
+    assert output.title == original
+    assert len(output.title) > 100
+    assert output.title_over_limit is True
+
+
+def test_title_rewrite_does_not_swallow_an_outage(monkeypatch, tmp_path):
+    from zettel.connector.prompt import ensure_title_length
+    from zettel.llm import LLMUnavailableError
+
+    def _boom(*_a, **_k):
+        raise LLMUnavailableError("connection refused", phase="connect")
+
+    monkeypatch.setattr("zettel.connector.prompt.call_llm", _boom)
+    with pytest.raises(LLMUnavailableError, match="connection refused"):
+        ensure_title_length(
+            _title_cfg(tmp_path),
+            _CacheDB(),
+            object(),
+            _title_note("Titulo longo demais " * 8),
+        )
+
+
 # ── Refinement edge, distant suggestions, PT-BR heuristic ─────────────
 
 

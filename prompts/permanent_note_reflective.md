@@ -31,6 +31,10 @@ Uma ideia conhecida (a coragem do herói improvável, o sacrifício que dá sent
 
 ## COMPOSIÇÃO DA NOTA
 
+### Título
+
+Frase declarativa completa, com a ideia da nota, de no máximo 100 caracteres. Se a frase não couber, encurte a frase. Não encha até o limite e não termine no meio de uma palavra.
+
 ### Tese
 
 Uma frase declarativa com a ideia, fora da obra. Uma questão filosófica pode ser a própria pergunta, bem formulada.
@@ -103,7 +107,7 @@ As notas relacionadas podem vir como similares por embedding, vizinhas no grafo 
   "status": "accepted",
   "reason": "Por que a ideia merece uma nota",
   "category": "",
-  "title": "Título declarativo curto (máx 100 chars)",
+  "title": "Frase declarativa completa, com a ideia da nota, de no máximo 100 caracteres",
   "thesis": "A ideia em uma frase, fora da obra",
   "definition": "A ideia desenvolvida, como a obra a mostra (com nomes) e como usá-la como analogia",
   "limits": "",
