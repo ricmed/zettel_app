@@ -1,6 +1,6 @@
 # Pré-registro — #490: busca sem o vetor da pergunta
 
-Commitado antes de qualquer rótulo. A planilha `evals/gold/busca-sem-vetor-planilha.csv` sai só com o cabeçalho. `relevant_note_ids` fica vazio até uma pessoa preencher.
+Commitado antes de qualquer rótulo. O modelo versionado é `evals/gold/busca-sem-vetor-modelo.csv`, só com o cabeçalho. A cópia de trabalho `evals/gold/busca-sem-vetor-planilha.csv` é ignorada pelo git (as planilhas carregam texto do vault). `relevant_note_ids` fica vazio até uma pessoa preencher.
 
 ## Pergunta
 

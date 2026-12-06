@@ -13,7 +13,7 @@ from zettel.evals.novector_gold import (
 def test_the_committed_sheet_has_no_labels():
     from pathlib import Path
 
-    sheet = Path("evals/gold/busca-sem-vetor-planilha.csv")
+    sheet = Path("evals/gold/busca-sem-vetor-modelo.csv")
     rows = load_sheet(sheet)
     assert missing_labels(rows)
 

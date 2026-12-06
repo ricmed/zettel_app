@@ -68,7 +68,7 @@ measurements:
 
   novector-floor:
     title: Busca sem o vetor da pergunta (recall e piso)
-    paths: [zettel/retrieval.py, evals/gold/busca-sem-vetor-planilha.csv]
+    paths: [zettel/retrieval.py, evals/gold/busca-sem-vetor-modelo.csv]
     config: [retrieval.novector_floor.*]
     preregistration: [evals/preregistration/490-busca-sem-vetor.md]
     commands:

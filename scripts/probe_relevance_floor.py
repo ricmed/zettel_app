@@ -487,6 +487,8 @@ def main() -> int:
         value = cfg.retrieval.novector_floor.min_vector_similarity
         print(f"retrieval.novector_floor.min_vector_similarity={value} (provisorio)")
         sheet = Path("evals/gold/busca-sem-vetor-planilha.csv")
+        if not sheet.is_file():
+            sheet = Path("evals/gold/busca-sem-vetor-modelo.csv")
         if missing_labels(load_sheet(sheet)):
             print("rotulos ausentes")
             return 2
