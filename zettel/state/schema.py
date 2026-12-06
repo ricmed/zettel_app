@@ -280,6 +280,7 @@ CREATE TABLE IF NOT EXISTS note_connections (
     prompt_checksum TEXT NOT NULL DEFAULT '',
     model           TEXT NOT NULL DEFAULT '',
     run_id          INTEGER,
+    run_uid         TEXT,
     status          TEXT NOT NULL DEFAULT 'accepted',
     created_at     TEXT NOT NULL,
     PRIMARY KEY (source_note_id, target_note_id, relation_type)
@@ -318,7 +319,10 @@ CREATE TABLE IF NOT EXISTS runs (
     llm_calls           INTEGER NOT NULL DEFAULT 0,
     cache_hits          INTEGER NOT NULL DEFAULT 0,
     prompt_cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
-    prompt_cache_write_tokens  INTEGER NOT NULL DEFAULT 0
+    prompt_cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
+    -- ULID global. run_id continua local (web_job_runs). Banco antigo ganha
+    -- a coluna em StateDB._ensure_run_uid.
+    run_uid             TEXT
 );
 
 -- What one run spent per (kind, provider, model): llm | embed | decision.
@@ -336,6 +340,7 @@ CREATE TABLE IF NOT EXISTS run_usage (
     cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
     tokens_embedding    INTEGER NOT NULL DEFAULT 0,
     cost_usd            REAL NOT NULL DEFAULT 0,
+    run_uid             TEXT,
     PRIMARY KEY (run_id, kind, provider, model)
 );
 
@@ -344,7 +349,8 @@ CREATE TABLE IF NOT EXISTS garden_reports (
     run_id      INTEGER PRIMARY KEY REFERENCES runs(run_id) ON DELETE CASCADE,
     pipeline    TEXT NOT NULL,
     report_json TEXT NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    run_uid     TEXT
 );
 
 CREATE TABLE IF NOT EXISTS web_jobs (
@@ -454,6 +460,7 @@ CREATE TABLE IF NOT EXISTS review_events (
     review_confidence  REAL,
     surface            TEXT NOT NULL,
     run_id             INTEGER,
+    run_uid            TEXT,
     snapshot_json      TEXT NOT NULL,
     created_at         TEXT NOT NULL
 );

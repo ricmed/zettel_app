@@ -68,6 +68,7 @@ class StateDB(*MIXINS):
         self.conn.commit()
         self._ensure_source_reader_columns()
         self._ensure_retention_columns()
+        self._ensure_run_uid()
         self.drop_legacy_shelf_tables()
         self.fts_enabled = self._init_fts()
 
@@ -95,6 +96,44 @@ class StateDB(*MIXINS):
             for name, decl in columns:
                 if name not in have:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+        self.conn.commit()
+
+    def _ensure_run_uid(self) -> None:
+        """Add ``run_uid`` and backfill an existing database. Not ``init --reset``.
+
+        ``run_id`` stays the local integer. The ULID is what another instance
+        can store without colliding.
+        """
+        from ulid import ULID
+
+        tables = (
+            "runs",
+            "run_usage",
+            "garden_reports",
+            "note_connections",
+            "review_events",
+        )
+        for table in tables:
+            have = {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            if "run_uid" not in have:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN run_uid TEXT")
+        missing = self.conn.execute(
+            "SELECT run_id FROM runs WHERE run_uid IS NULL OR run_uid = ''"
+        ).fetchall()
+        for row in missing:
+            self.conn.execute(
+                "UPDATE runs SET run_uid=? WHERE run_id=?",
+                (str(ULID()), row[0]),
+            )
+        for table in ("run_usage", "garden_reports", "note_connections", "review_events"):
+            self.conn.execute(
+                f"""UPDATE {table} SET run_uid = (
+                        SELECT runs.run_uid FROM runs WHERE runs.run_id = {table}.run_id
+                    )
+                    WHERE (run_uid IS NULL OR run_uid = '')
+                      AND run_id IS NOT NULL"""
+            )
+        self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_run_uid ON runs(run_uid)")
         self.conn.commit()
 
     def _init_fts(self) -> bool:

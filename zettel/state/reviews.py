@@ -31,8 +31,8 @@ class ReviewsMixin(StateBase):
         cur = self.conn.execute(
             """INSERT INTO review_events (
                    source_id, chunk_id, concept_id, decision, mode,
-                   review_confidence, surface, run_id, snapshot_json, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   review_confidence, surface, run_id, run_uid, snapshot_json, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 source_id,
                 chunk_id,
@@ -42,6 +42,7 @@ class ReviewsMixin(StateBase):
                 review_confidence,
                 surface,
                 run_id,
+                self._run_uid(run_id),
                 json.dumps(snapshot, ensure_ascii=False),
                 now_utc_iso(),
             ),

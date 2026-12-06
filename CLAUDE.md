@@ -251,6 +251,8 @@ The citation is derived by code, never through the LLM. `resolve_citation(source
 
 ### LLM cost pre-flight (`preflight.py`, ADR-037)
 
+`runs`, `run_usage` and `garden_reports` carry a global `run_uid` (ULID). `run_id` stays the local integer `web_job_runs` uses. `note_connections` and `review_events` store that `run_uid`. Opening an older `state.db` adds the column and backfills one ULID per existing run. The rows are not transported until sync ships a finished run.
+
 `estimate_extract` / `estimate_connect` / `estimate_article` / `estimate_summarize` / `estimate_garden` are **pure functions, no LLM call**, returning a frozen `PreflightEstimate`. With history for the phase's current model, `phase_history` reads `run_usage`; otherwise `chars // 4` and the config targets (`extraction.preflight_output_tokens_per_chunk`, `linking.preflight_output_tokens_per_note` — targets, not caps). `price_calls` prices one request at a time (tiered prices). The response cache is not discounted (upper bound). `cli.deps.preflight_gate` asks; `--yes` or a non-TTY stdin passes; the `run_*` functions never ask. Wired into `extract`, `connect`, `run-all` and `article`; `garden --plan` prints an estimate with no gate. The web worker does not ask: `/pipeline` shows the estimate beside the button.
 
 ### Agent Skill export (`skill_export.py`, `topic_index.py`, ADR-035, ADR-036)
