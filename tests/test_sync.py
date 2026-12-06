@@ -1007,6 +1007,8 @@ def test_a_deleted_note_is_removed_on_the_next_sync(cfg, db):
     assert _A in (read_managed_block(neighbour.read_text(encoding="utf-8"), "auto-backlinks") or "")
     gone.unlink()
 
+    # prune stays false: a missing file is the delete (#497). The web sync
+    # calls run_sync_manual the same way, without the flag.
     stats = run_sync_manual(cfg, db, idx)
 
     assert stats["pruned"] == 1

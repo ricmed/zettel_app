@@ -112,7 +112,7 @@ Os exemplos abaixo usam `python -m zettel ...`; prefixe com `uv run --no-sync` s
 | `zettel article "..."`            | Artigo longo a partir do vault, com outline interativo                       |
 | `zettel skill`                    | Exporta um recorte aprovado do vault como Agent Skill plana                  |
 | `zettel new-note`                 | Scaffold de nota manual (`ztl`/`src`/`lit`/`moc`)                            |
-| `zettel sync-manual`              | Adota notas escritas à mão e, no fim, retém o Markdown inteiro (não só o texto do embedding) para um `rebuild` ou `init` recriar arquivo que sumiu; `--prune` remove as apagadas |
+| `zettel sync-manual`              | Adota notas escritas à mão e retém o Markdown. Apagar o arquivo remove a linha; `--undelete` a devolve dentro de 24 h |
 | `zettel obsidian-templates`       | Gera `99_Templates/` a partir dos scaffolds do `new-note`; `--force` regrava |
 | `zettel obsidian-setup`           | Templates, plugin Templater e `.obsidian/` num vault existente |
 | `zettel suggest-links`            | Sugere conexões (incl. analogias distantes) sem reescrever a ZTL             |

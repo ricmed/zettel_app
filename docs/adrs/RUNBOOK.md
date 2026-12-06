@@ -253,7 +253,7 @@ Read ADRs:
 Debug:
   - `zettel doctor`: "Obsidian (templates)", "Vetores de notas", "Notas sem arquivo"
   - `zettel sync-manual`: lista "Nao adotada" (motivo por nota) e vetores pendentes
-  - Nota apagada no vault: `zettel sync-manual --prune` (so as manuais)
+  - Nota apagada no vault: o proximo `sync-manual` remove a linha (manual ou pipeline); `sync-manual --undelete` devolve o texto em 24 h
 ```
 
 #### "Permanent notes are not retrievable via hybrid search"

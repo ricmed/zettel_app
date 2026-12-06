@@ -716,7 +716,7 @@
   - **Sync fails open on embedding.** This is the exception to ADR-059: SQLite and FTS always get the note, and vectors stay pending until a sync that can reach the embedding.
   - **Templates from the builders.** The Templater templates are generated from the `new-note` scaffolds by sentinel substitution, checked under Node. They create `PREFIX - ULID - slug` and the next `chunk_id` inside Obsidian.
   - **Obsidian setup.** `init` installs and configures Templater from a release pinned by sha256. The trigger on file creation stays a per-device choice of the user.
-  - **Edits reach SQLite.** An edited SRC re-syncs its bibliography and the citations that depend on it. The manual graph is derived in a second pass, and a removed link removes its edge. Moved notes follow their file, and deleted ones are reported or pruned (`--prune`).
+  - **Edits reach SQLite.** An edited SRC re-syncs its bibliography and the citations that depend on it. The manual graph is derived in a second pass, and a removed link removes its edge. Moved notes follow their file. A missing file deletes the row (#497); `--prune` no longer decides, and `--undelete` restores the body for 24 h.
 - **Link**: [`ADR-066-obsidian-offline-authoring.md`](./generated/MANUAL/ADR-066-obsidian-offline-authoring.md)
 
 ---

@@ -65,6 +65,10 @@ The user owns the notes even without internet or an LLM. ADR-030 made `sync-manu
 * `zettel/cli/obsidian.py`, `zettel/cli/manual.py`, `zettel/cli/maintenance.py`
 * `tests/test_obsidian_templates.py`, `tests/test_sync.py`, `tests/test_vault.py`, `tests/test_cli_commands.py`
 
+## Addendum (2026-12-06): a missing file deletes the row (#497)
+
+Point 8 above is the #348 behaviour. It no longer holds. `sync-manual` deletes the row of a missing note or MOC, manual or pipeline, whether or not `--prune` is passed. The web job calls `run_sync_manual` without that flag, so the flag cannot be the gate. `sync-manual --undelete` writes the retained markdown back for `sync.undelete_hours`. The detail is the [ADR-030 addendum](./ADR-030-manual-notes-adopted-at-sync-without-review-gate.md).
+
 ## Addendum (2026-12-02): external vault synchronization and Syncthing artifact protection (#458, #460)
 
 When the vault is synchronized across devices (Windows/Linux Obsidian ↔ VPS Docker/Coolify via Syncthing sidecar with `PUID=1000`/`PGID=1000`), **only `vault/` is synchronized — never `data/`** (`state.db` and `chroma/` remain exclusive to the host/VPS, preventing binary database corruption and split-brain state).
