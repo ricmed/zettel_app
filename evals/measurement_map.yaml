@@ -205,3 +205,5 @@ unmeasured:
     reason: Sem gold set de descrição de imagem.
   - paths: [prompts/ptbr_guard.md]
     reason: Guarda de idioma; só a forma é testada (tests/test_prompts.py).
+  - paths: [prompts/note_title.md]
+    reason: Formato do título; não muda aceite nem relação. O tamanho é testado em tests/test_connector.py.

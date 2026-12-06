@@ -56,6 +56,7 @@ CONSUMERS: dict[str, tuple[str, str]] = {
     "permanent_note_reflective.md": ("connector/prompt.py", "prompt2_messages"),
     "note_write.md": ("connector/prompt.py", "note_write_messages"),
     "note_link.md": ("connector/prompt.py", "note_link_messages"),
+    "note_title.md": ("connector/prompt.py", "note_title_messages"),
     "ptbr_guard.md": ("connector/prompt.py", "apply_ptbr_guard"),
     "moc_generation.md": ("gardener.py", "_create_new_moc"),
     "moc_incremental.md": ("gardener.py", "_update_existing_moc"),
@@ -104,6 +105,8 @@ PER_CALL_PLACEHOLDERS = {
     "text",
     "text_sample",
     "thesis",
+    "rejected_title",
+    "previous_attempt",
 }
 
 # JSON examples inside these prompts must validate against the parser's schema.

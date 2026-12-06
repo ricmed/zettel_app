@@ -887,6 +887,7 @@ REQUIRED_PROMPTS: tuple[str, ...] = (
     "permanent_note_reflective.md",
     "note_write.md",
     "note_link.md",
+    "note_title.md",
     "dedupe_decision.md",
     "moc_generation.md",
     "moc_incremental.md",

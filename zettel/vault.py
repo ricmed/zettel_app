@@ -1259,10 +1259,45 @@ def append_figure_embeds(body: str, paths: list[str]) -> str:
     return body.rstrip() + "\n\n" + insertion
 
 
-def note_filename(prefix: str, identifier: str, title: str) -> str:
-    """Build a standardized filename: PREFIX - ID - slug.md"""
-    slug = _slug(title) or "nota"
-    return f"{prefix} - {safe_vault_component(identifier)} - {slug}.md"
+# One path component. ext4 counts bytes; NTFS counts 255 UTF-16 units, so the
+# byte ceiling is the one a Portuguese slug hits first.
+_NAME_MAX_BYTES = 255
+
+
+def _fit_filename_slug(slug: str, *, budget: int) -> str:
+    """The longest hyphen-separated prefix of ``slug`` that fits in ``budget`` bytes.
+
+    A token longer than the budget is cut on a code point. The result never ends
+    on a dangling hyphen.
+    """
+    if budget < 1 or not slug:
+        return "nota"
+    if len(slug.encode("utf-8")) <= budget:
+        return slug
+    kept: list[str] = []
+    for part in slug.split("-"):
+        candidate = "-".join([*kept, part])
+        if len(candidate.encode("utf-8")) > budget:
+            break
+        kept.append(part)
+    if kept:
+        return "-".join(kept)
+    raw = slug.encode("utf-8")[:budget].decode("utf-8", errors="ignore").rstrip("-")
+    return raw or "nota"
+
+
+def note_filename(prefix: str, identifier: str, title: str, *, slug_max: int = 100) -> str:
+    """Build a standardized filename: PREFIX - ID - slug.md.
+
+    ``slug_max`` is 100 for a title that already fits. A longer title is slugged
+    up to ``slug_max``, then shortened on a hyphen so the whole filename stays
+    within one filesystem component. The frontmatter title is not this string.
+    """
+    ident = safe_vault_component(identifier)
+    slug = _slug(title, max_len=slug_max) or "nota"
+    reserved = len(f"{prefix} - {ident} - .md".encode())
+    slug = _fit_filename_slug(slug, budget=_NAME_MAX_BYTES - reserved)
+    return f"{prefix} - {ident} - {slug}.md"
 
 
 def normalize_note_id(raw: str) -> str | None:

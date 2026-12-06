@@ -146,6 +146,20 @@ def test_note_filename():
     assert name == "ZTL - ABC123 - my-great-note.md"
 
 
+def test_note_filename_keeps_an_overlong_title_whole():
+    title = ("barreiras de entrada " * 8).strip()
+    slug = note_filename("ZTL", "ABC123", title, slug_max=len(title)).removesuffix(".md")
+    assert slug.endswith("barreiras-de-entrada")
+    assert len(slug.split(" - ", 2)[2]) > 100
+
+
+def test_note_filename_stays_inside_one_path_component():
+    title = "regulação governamental " * 40
+    name = note_filename("ZTL", "01M6SVA0CD89MQRQN995NYM391", title, slug_max=len(title))
+    assert len(name.encode("utf-8")) <= 255
+    assert name.removesuffix(".md").split(" - ", 2)[2].endswith("governamental")
+
+
 def test_source_note_filename_uses_author_year():
     name = source_note_filename("Negro2026KnowledgeGraphs", "Knowledge Graphs and LLMs in Action")
     assert name == "SRC - Negro2026 - knowledge-graphs-and-llms-in-action.md"

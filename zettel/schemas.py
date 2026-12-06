@@ -388,6 +388,10 @@ class PermanentNoteLLMOutput(BaseModel):
         default=False,
         description="True when the PT-BR guard rewrote the body. Not an LLM field.",
     )
+    title_over_limit: bool = Field(
+        default=False,
+        description="True when the title stayed over 100 characters. Not an LLM field.",
+    )
 
 
 class NoteWriteOutput(BaseModel):

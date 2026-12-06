@@ -73,6 +73,7 @@ Responda mentalmente antes de decidir:
 - **Zero referências contextuais**: NUNCA use "o autor argumenta...", "neste livro...", "conforme visto...", "segundo X..."
 - **Linguagem declarativa**: use voz ativa, presente do indicativo, frases afirmativas
 - **Idioma**: TUDO em **{language}** (termos técnicos consagrados podem ficar na língua original)
+- **Título**: frase declarativa completa, com a ideia da nota, de no máximo 100 caracteres. Se a frase não couber, encurte a frase. Não encha até o limite e não termine no meio de uma palavra.
 - **Especificidade**: evite generalizações vazias; seja preciso e específico
 - **Prosa limpa**: não use travessão (—) nos campos de texto (use vírgula, ponto, dois-pontos ou parênteses); evite "não é X, é Y" e repita o termo técnico em vez de alternar sinônimos
 
@@ -212,7 +213,7 @@ Responda APENAS com JSON válido:
   "status": "accepted",
   "reason": "Descrição específica do motivo da aceitação",
   "category": "",
-  "title": "Título declarativo curto (máx 100 chars)",
+  "title": "Frase declarativa completa, com a ideia da nota, de no máximo 100 caracteres",
   "thesis": "Uma frase-tese clara e completa",
   "definition": "Explicação autônoma, detalhada e compreensível por si só (mínimo 3-4 frases substantivas, sem repetir a tese na abertura)",
   "limits": "Ressalvas, exceções e limites de aplicação específicos (ou string vazia se não houver)",
