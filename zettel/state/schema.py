@@ -460,6 +460,21 @@ CREATE TABLE IF NOT EXISTS review_events (
 CREATE INDEX IF NOT EXISTS idx_review_events_source ON review_events(source_id);
 CREATE INDEX IF NOT EXISTS idx_review_events_chunk ON review_events(chunk_id);
 
+-- Vetor float32 (little-endian) por item do Chroma. CREATE TABLE IF NOT EXISTS
+-- cria a tabela num state.db que já existe, sem init --reset. O Chroma é
+-- derivado: run_reindex relê estas linhas e não chama o provedor (ADR-005).
+CREATE TABLE IF NOT EXISTS embeddings (
+    collection            TEXT NOT NULL,
+    item_id               TEXT NOT NULL,
+    embedding_input_hash  TEXT NOT NULL,
+    provider              TEXT NOT NULL,
+    model                 TEXT NOT NULL,
+    dimensions            INTEGER NOT NULL,
+    vector                BLOB NOT NULL,
+    updated_at            TEXT NOT NULL,
+    PRIMARY KEY (collection, item_id)
+);
+
 -- Marcador da migração da estante. A abertura do StateDB só derruba as tabelas
 -- antigas da estante depois que este marcador existe (a migração é quem o grava
 -- e quem derruba; isto cobre o processo que morre entre as duas coisas).

@@ -98,3 +98,7 @@ The single-writer job queue in the web UI (rejecting a second mutating job with 
 ## Addendum (2026-11-21): one encrypted snapshot of both stores (issue #415)
 
 **Status:** Accepted amendment. The negative consequence that there was no backup of the two stores is closed by [ADR-072](./ADR-072-encrypted-backup-archive.md). `zettel backup` writes one encrypted `.zettelbak` of the SQLite snapshot, Chroma (unless `--no-chroma`), the vault folders that ADR names, and `.env` when it exists. The two writes inside a pipeline run are still not atomic.
+
+## Addendum (2026-12-06): vectors have a source in SQLite (issue #485)
+
+**Status:** Accepted amendment. Chroma stays the search index. The vector itself is now a row in `embeddings`: collection, id, hash of the embedded text, provider, model, dimensions and a little-endian float32 blob. `VectorIndex.attach_state` writes that row on every upsert that computes a vector, and reuses the row when the text and the identity still match, so the provider is not called again. `run_reindex` copies vectors Chroma already holds into the table (no provider call) before a `--force` reset, then upserts the stored vectors back. A missing row still embeds, which is how an acervo that predates the table gets its first copy. `zettel doctor` reports when `embedding.provider`, `model` or pinned `dimensions` differ from the identities stored in the table. The two writes are still not one transaction: a crash can leave Chroma ahead of SQLite, and the next reindex copies Chroma into the table.

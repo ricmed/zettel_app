@@ -208,6 +208,12 @@ PUBLIC_METHODS = {
     "mark_shelf_migrated",
     "shelf_migrated",
     "drop_legacy_shelf_tables",
+    # embeddings
+    "upsert_embedding",
+    "get_embedding",
+    "delete_embeddings",
+    "list_embedding_identities",
+    "count_embeddings",
     # connection lifecycle (db.py)
     "close",
     "reopen",

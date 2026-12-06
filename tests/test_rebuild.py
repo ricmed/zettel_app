@@ -268,3 +268,75 @@ def test_rebuild_does_not_read_an_existing_literature_note(db, tmp_path, monkeyp
     assert dest.read_text(encoding="utf-8") == "LIT JA NO DISCO"
     assert stats["skipped"] >= 1
     assert dest.resolve() not in {path.resolve() for path in during}
+
+
+def test_reindex_rebuilds_from_sqlite_without_calling_the_provider(
+    db, tmp_path, token_hash_embedding, monkeypatch
+):
+    """A stored vector rebuilds Chroma. The provider is not called again."""
+    from zettel.index import VectorIndex
+    from zettel.state.embeddings import unpack_f32
+
+    db.upsert_source("@S", "S2024", "Titulo Fonte", ["Autor Um"], 2024, "fc", "/p/f.md", "md")
+    summary = "Titulo Fonte -- Autor Um"
+    idx = VectorIndex(tmp_path / "chroma", token_hash_embedding, "modelo")
+    idx.attach_state(db)
+    calls = {"n": 0}
+    original = idx.embedding_fn.__class__.__call__
+
+    def counting(self, input):
+        calls["n"] += 1
+        return original(self, input)
+
+    monkeypatch.setattr(idx.embedding_fn.__class__, "__call__", counting)
+    idx.upsert_source(
+        "@S",
+        summary,
+        {"citekey": "S2024", "title": "Titulo Fonte", "origin_type": "md"},
+    )
+    assert calls["n"] == 1
+    row = db.get_embedding("sources", "@S")
+    assert row is not None
+    assert row["provider"] == token_hash_embedding
+    assert row["model"] == "modelo"
+    vector = unpack_f32(row["vector"])
+    assert row["dimensions"] == len(vector) == 64
+
+    idx.reset_collection("sources")
+    assert idx.existing_ids("sources", ["@S"]) == set()
+    calls["n"] = 0
+    stats = run_reindex(AppConfig(), db, idx, collection="sources", force=True)
+    assert calls["n"] == 0
+    assert stats["sources"] == 1
+    assert idx.existing_ids("sources", ["@S"]) == {"@S"}
+
+
+def test_embedding_identity_conflict_names_the_stored_model():
+    from zettel.index import embedding_identity_conflict
+
+    assert (
+        embedding_identity_conflict(
+            [("gemini", "gemini-embedding-2", 1536)],
+            provider="openai",
+            model="text-embedding-3-small",
+            dimensions=None,
+        )
+        == "SQLite=gemini/gemini-embedding-2@1536d -> config=openai/text-embedding-3-small"
+    )
+    assert (
+        embedding_identity_conflict(
+            [("openai", "text-embedding-3-small", 1536)],
+            provider="openai",
+            model="text-embedding-3-small",
+            dimensions=None,
+        )
+        is None
+    )
+    assert embedding_identity_conflict([], provider="openai", model="m", dimensions=8) is None
+    pinned = embedding_identity_conflict(
+        [("openai", "m", 1536)],
+        provider="openai",
+        model="m",
+        dimensions=768,
+    )
+    assert pinned is not None and "1536d" in pinned

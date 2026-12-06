@@ -178,6 +178,12 @@ class FakeVectorIndex:
             raise ValueError(f"Colecao desconhecida: {collection_name}")
         return {i for i in ids if i in self.store[collection_name]}
 
+    def attach_state(self, db: Any) -> None:
+        self._state = db
+
+    def pull_embeddings_into_state(self, collection_name: str) -> int:
+        return 0
+
     # -- writes --------------------------------------------------------------
 
     def upsert_source(self, source_id: str, summary: str, metadata: dict[str, Any]) -> None:

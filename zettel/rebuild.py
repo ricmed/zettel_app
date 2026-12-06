@@ -95,6 +95,9 @@ def run_reindex(
     running ``zettel reindex --collection chunks`` is what populates it.
     """
     targets = [collection] if collection else _ALL_COLLECTIONS
+    attach = getattr(idx, "attach_state", None)
+    if attach is not None:
+        attach(db)
     for t in targets:
         if t not in _ALL_COLLECTIONS:
             raise ValueError(f"Colecao desconhecida: {t}")
@@ -111,6 +114,9 @@ def run_reindex(
                 "(dedupe camada 5 desligada; nada consome esta colecao)"
             )
             continue
+        pull = getattr(idx, "pull_embeddings_into_state", None)
+        if pull is not None:
+            pull(t)
         if force:
             idx.reset_collection(t)
         if t == COL_SOURCES:

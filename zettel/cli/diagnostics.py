@@ -587,6 +587,33 @@ def doctor(config: ConfigOption = None):
             )
         )
 
+    from zettel.index import embedding_identity_conflict
+
+    vec_db = get_db(cfg)
+    try:
+        identities = vec_db.list_embedding_identities()
+        n_vectors = vec_db.count_embeddings()
+    finally:
+        vec_db.close()
+    conflict = embedding_identity_conflict(
+        identities,
+        provider=cfg_p,
+        model=cfg_m,
+        dimensions=cfg_d,
+    )
+    if conflict:
+        checks.append(
+            (
+                "Embedding SQLite",
+                False,
+                f"{conflict}; vetores de modelos diferentes nao se misturam",
+            )
+        )
+    elif n_vectors == 0:
+        checks.append(("Embedding SQLite", True, "nenhum vetor no SQLite"))
+    else:
+        checks.append(("Embedding SQLite", True, f"{n_vectors} vetores, {cfg_label}"))
+
     # Chunking coverage vs extracted_text (interrupted harvest recovery)
     try:
         db = get_db(cfg)
