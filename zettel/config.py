@@ -642,6 +642,19 @@ class WebConfig(BaseModel):
     auto_sync_debounce_seconds: float = Field(default=15.0, ge=0)
 
 
+class SyncConfig(BaseModel):
+    """Papel desta instância na sincronização do estado (ADR-075)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # hub responde /sync. replica puxa o upstream. autonomo nao tem par.
+    # Uma replica nao se promove quando o hub nao responde.
+    role: Literal["hub", "replica", "autonomous"] = "autonomous"
+    upstream_url: str = ""
+    # null usa web.auto_sync_interval_seconds. O watcher e o pull compartilham esse numero.
+    interval_seconds: float | None = None
+
+
 class ObsidianConfig(BaseModel):
     """Vault preparado para o Obsidian pelo init (#345). Catalogo: config.yaml -> obsidian."""
 
@@ -858,6 +871,7 @@ class AppConfig(BaseModel):
     summarize: SummarizeConfig = Field(default_factory=SummarizeConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     web: WebConfig = Field(default_factory=WebConfig)
+    sync: SyncConfig = Field(default_factory=SyncConfig)
     obsidian: ObsidianConfig = Field(default_factory=ObsidianConfig)
     manuscript: ManuscriptConfig = Field(default_factory=ManuscriptConfig)
     library: LibraryConfig = Field(default_factory=LibraryConfig)

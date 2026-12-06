@@ -437,6 +437,10 @@ def doctor(config: ConfigOption = None):
 
     checks.append(("Device config", True, f"device: {cfg.device}"))
 
+    from zettel.db_sync.replica import doctor_rows
+
+    checks.extend(doctor_rows(cfg))
+
     checks.extend(llm_phase_checks(cfg))
 
     from zettel.credentials import embedding_credential_env, embedding_ready

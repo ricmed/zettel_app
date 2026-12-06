@@ -64,6 +64,9 @@ class StateDB(*MIXINS):
         self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.execute("PRAGMA foreign_keys=ON;")
         self.conn.create_function("zfold", 1, fold, deterministic=True)
+        # Triggers installed by sqlite-sync call cloudsync_* on every write.
+        # The extension has to be on the connection before those triggers run.
+        self._load_cloudsync()
         self.conn.executescript(SCHEMA_SQL)
         self.conn.commit()
         self._ensure_source_reader_columns()
@@ -97,6 +100,16 @@ class StateDB(*MIXINS):
                 if name not in have:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
         self.conn.commit()
+
+    def _load_cloudsync(self) -> None:
+        from zettel.db_sync.extension import CloudSyncError, extension_file, load_cloudsync
+
+        if not extension_file().is_file():
+            return
+        try:
+            load_cloudsync(self.conn)
+        except CloudSyncError:
+            logger.warning("sqlite-sync nao carregou; o sync de estado fica indisponivel")
 
     def _ensure_run_uid(self) -> None:
         """Add ``run_uid`` and backfill an existing database. Not ``init --reset``.

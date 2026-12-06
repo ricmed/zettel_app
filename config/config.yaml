@@ -481,6 +481,12 @@ web:
   auto_sync_interval_seconds: 10   # varre o vault a cada N s por edições externas (0 = desligado)
   auto_sync_debounce_seconds: 15   # aguarda N s sem novas mudanças antes de enfileirar sync
 
+# ── Sync de estado (ADR-075). null no intervalo usa o do watcher. ──────
+sync:
+  role: autonomous             # hub | replica | autonomous. A replica nao se promove.
+  upstream_url: ""             # so a replica. URL do hub, sem barra no fim.
+  interval_seconds: null       # null: web.auto_sync_interval_seconds
+
 # ── Obsidian (#345): templates e Templater gravados pelo init ──────────
 obsidian:
   setup_on_init: true          # init grava 99_Templates/ e configura o Templater no vault

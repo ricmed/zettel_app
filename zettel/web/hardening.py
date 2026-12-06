@@ -23,6 +23,11 @@ RESTORE_BODY_BYTES = 10 * 1024**3
 # Every other route still refuses a body without Content-Length (411).
 MCP_BODY_BYTES = 1 * 1024 * 1024
 
+# sqlite-sync payloads are row diffs. The first exchange of a full vault can
+# pass 26 MB; 512 MiB is the cap. A chunked body is still refused.
+SYNC_PUSH_PATH = "/sync/push"
+SYNC_BODY_BYTES = 512 * 1024 * 1024
+
 # No 'unsafe-inline': every script is a file under /static and no template
 # carries an event handler or a style attribute (tests/test_web_hardening.py).
 # frame-ancestors replaces X-Frame-Options.
@@ -103,6 +108,8 @@ def _limit_for(default: int, method: str | None, path: str) -> int:
         return MCP_BODY_BYTES
     if method == "POST" and path == RESTORE_UPLOAD_PATH:
         return RESTORE_BODY_BYTES
+    if method == "POST" and path == SYNC_PUSH_PATH:
+        return SYNC_BODY_BYTES
     return default
 
 

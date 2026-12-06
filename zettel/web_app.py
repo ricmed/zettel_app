@@ -636,6 +636,7 @@ class WebWorker:
         self._parked_since: dict[str, float] = {}
         self._clock = clock
         self._watcher = VaultWatcher(clock=clock)
+        self._last_replicate = 0.0
         self._files_lock = threading.Lock()
         # Passphrase file and optional upload, keyed by job, never written to SQLite.
         self._pending: dict[str, tuple[Path, Path | None]] = {}
@@ -795,18 +796,42 @@ class WebWorker:
                 lock.release()
 
     def _idle_wait_seconds(self) -> float:
-        web = self.config.get().web
+        from zettel.db_sync.replica import effective_interval_seconds
+
+        cfg = self.config.get()
         return self._watcher.next_wait(
-            interval=web.auto_sync_interval_seconds,
-            debounce=web.auto_sync_debounce_seconds,
+            interval=effective_interval_seconds(cfg),
+            debounce=cfg.web.auto_sync_debounce_seconds,
             default=_IDLE_WAKE_SECONDS,
             retry_wait=_LOCK_RETRY_SECONDS,
         )
 
+    def _maybe_replicate(self, cfg) -> None:
+        """Pull the hub on the shared interval. A failure does not change the role."""
+        if cfg.sync.role != "replica":
+            return
+        from zettel.db_sync.replica import effective_interval_seconds, replicate_once
+
+        interval = effective_interval_seconds(cfg)
+        if interval <= 0:
+            return
+        now = self._clock()
+        if now - self._last_replicate < interval:
+            return
+        self._last_replicate = now
+        db = self._db()
+        try:
+            replicate_once(cfg, db)
+        finally:
+            db.close()
+
     def _maybe_enqueue_auto_sync(self) -> bool:
+        from zettel.db_sync.replica import effective_interval_seconds
+
         cfg = self.config.get()
-        interval = cfg.web.auto_sync_interval_seconds
+        interval = effective_interval_seconds(cfg)
         debounce = cfg.web.auto_sync_debounce_seconds
+        self._maybe_replicate(cfg)
         if interval <= 0:
             return False
         if not self._watcher.check(cfg.vault_path, interval=interval, debounce=debounce):
