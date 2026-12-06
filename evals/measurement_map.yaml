@@ -66,6 +66,17 @@ measurements:
     commands: []
     note: Rodada pré-registrada e ainda não executada; o modo split não é o padrão até ela ser pontuada.
 
+  novector-floor:
+    title: Busca sem o vetor da pergunta (recall e piso)
+    paths: [zettel/retrieval.py, evals/gold/busca-sem-vetor-planilha.csv]
+    config: [retrieval.novector_floor.*]
+    preregistration: [evals/preregistration/490-busca-sem-vetor.md]
+    commands:
+      - .venv/Scripts/python.exe scripts/export_novector_sheet.py --out evals/gold/busca-sem-vetor-planilha.csv
+      - .venv/Scripts/python.exe scripts/score_novector_gold.py --sheet evals/gold/busca-sem-vetor-planilha.csv --retrieved evals/gold/busca-sem-vetor-recuperados.json
+      - .venv/Scripts/python.exe scripts/probe_relevance_floor.py --floor novector
+    note: A planilha ainda nao tem rotulos. O piso 0.20 e provisorio. A rodada nao calibra ate uma pessoa preencher relevant_note_ids.
+
   relevance-floor:
     title: Pisos de relevância (notas, capítulos, analogias distantes)
     paths: []
