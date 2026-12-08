@@ -1,7 +1,7 @@
 # Análise — Sincronização do `state.db` (SQLite) e do Chroma
 
 **Data:** 2026-12-06
-**Status:** rascunho para lapidar. Daqui sairão um ADR, as tarefas no Project 3 e as alterações de documentação. Nada aqui foi implementado.
+**Status:** análise de 2026-12-06. A sincronização foi implementada depois (sqlite-sync, ADR-072 e ADR-075, epic #482). O texto abaixo registra as opções e os caminhos que a entrega não seguiu.
 **Escopo:** sincronizar os bancos entre a VPS (Docker/Coolify), um PC (Windows ou Linux) e o bot (Grok ou outro, via MCP), com edições simultâneas, sem perder o uso offline de tudo que não chama LLM.
 
 ---
