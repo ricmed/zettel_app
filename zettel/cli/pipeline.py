@@ -121,10 +121,11 @@ def _run_all_phases(
         skip_paging=False,
     )
     console.print(f"  Fontes: {len(harvest_outcome.source_ids)}")
-    if harvest_outcome.embedding_pending:
+    pending_embeddings = getattr(harvest_outcome, "embedding_pending", None) or []
+    if pending_embeddings:
         console.print(
             "  [yellow]Sem embedding da ficha "
-            f"({len(harvest_outcome.embedding_pending)}); "
+            f"({len(pending_embeddings)}); "
             "o próximo harvest grava o vetor.[/yellow]"
         )
     for skip in harvest_outcome.skipped:

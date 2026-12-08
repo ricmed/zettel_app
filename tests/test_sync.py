@@ -250,7 +250,9 @@ def test_pipeline_granular_lit_does_not_overwrite_persisted_status(cfg, db):
     idx = FakeVectorIndex()
     run_sync_manual(cfg, db, idx)
     assert db.get_chunk(chunk_id)["status"] == "persisted"
-    assert db.get_chunk(chunk_id)["literature_note_path"] == str(lit)
+    from zettel.stored_path import store_vault
+
+    assert db.get_chunk(chunk_id)["literature_note_path"] == store_vault(lit, cfg.vault_path)
 
 
 def test_pipeline_granular_lit_moved_updates_path(cfg, db):

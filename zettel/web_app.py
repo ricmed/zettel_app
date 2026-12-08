@@ -166,7 +166,10 @@ class JobContext:
             from zettel.index import VectorIndex, index_kwargs
 
             self._idx = VectorIndex(**index_kwargs(self.cfg))
-            self._idx.attach_state(self.db)
+            # Test doubles stand in for VectorIndex and do not store vectors.
+            attach = getattr(self._idx, "attach_state", None)
+            if callable(attach):
+                attach(self.db)
         return self._idx
 
 
@@ -541,7 +544,9 @@ def _op_article(ctx: JobContext) -> dict[str, Any]:
         owned = StateDB(cfg.state_db_path)
         try:
             idx = VectorIndex(**index_kwargs(cfg))
-            idx.attach_state(owned)
+            attach = getattr(idx, "attach_state", None)
+            if callable(attach):
+                attach(owned)
         except Exception:
             owned.close()
             raise

@@ -13,12 +13,8 @@ from zettel.gardener import run_garden
 from zettel.state import StateDB
 from zettel.web import create_app
 
+from tests.fakes import FakeVectorIndex
 from tests.web_support import SECRET, write_web_config
-
-
-class _Index:
-    def clear_query_embeddings(self) -> None:
-        return None
 
 
 def test_the_first_holder_keeps_the_concept_until_the_lease_expires(tmp_path):
@@ -76,7 +72,7 @@ def test_second_connect_does_not_call_the_model(tmp_path, monkeypatch):
         raise AssertionError("modelo")
 
     monkeypatch.setattr("zettel.connector.run.get_llm", boom)
-    outcome = run_connect(cfg, db, _Index(), [{"concept_id": "c1", "source_id": "@s"}])
+    outcome = run_connect(cfg, db, FakeVectorIndex(), [{"concept_id": "c1", "source_id": "@s"}])
     assert outcome.note_ids == []
     holder = db.conn.execute("SELECT holder FROM sync_leases").fetchone()[0]
     assert holder == "outra"
@@ -94,7 +90,7 @@ def test_second_garden_does_not_call_the_model(tmp_path, monkeypatch):
         raise AssertionError("modelo")
 
     monkeypatch.setattr("zettel.gardener.get_llm", boom)
-    assert run_garden(cfg, db, _Index()) == []
+    assert run_garden(cfg, db, FakeVectorIndex()) == []
     db.close()
 
 
@@ -106,6 +102,9 @@ def test_hub_lease_route_gives_the_concept_to_one_holder(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("SESSION_SECRET", SECRET)
     monkeypatch.setenv("ZETTEL_SYNC_TOKEN", "segredo-sync")
+    monkeypatch.delenv("ZETTEL_SYNC_ROLE", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_UPSTREAM_URL", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_CARRY_NOTE_BODIES", raising=False)
     body = {"phase": "connect", "ids": ["c1"], "holder": "pc"}
     with TestClient(create_app(config)) as client:
         headers = {"Authorization": "Bearer segredo-sync"}
