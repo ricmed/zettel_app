@@ -215,15 +215,16 @@ def choose_sync_conflict_side(local: str, remote: str) -> str:
 
 
 def unwrap_sync_conflict_blocks(content: str) -> str:
-    """Remove clash markers that duplicated a managed block.
+    """Remove clash markers only when keeping both sides duplicates a block.
 
-    A clash of ordinary prose stays marked. A clash that contains ``<!-- zettel:``
-    markers keeps one side, so the note still has a single start and a single end.
+    A marker on only one side stays inside the clash, so the other side's edit
+    remains. Two copies of the same block become one side: the well-formed one,
+    or the longer one when both are well-formed.
     """
 
     def replace(match: re.Match[str]) -> str:
         local, remote = match.group(1), match.group(2)
-        if "<!-- zettel:" not in local and "<!-- zettel:" not in remote:
+        if not malformed_managed_blocks(local + remote):
             return match.group(0)
         return choose_sync_conflict_side(local, remote)
 

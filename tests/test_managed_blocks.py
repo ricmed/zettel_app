@@ -40,6 +40,15 @@ def test_a_sync_clash_is_unwrapped_before_the_block_is_replaced():
     assert "<<<<<<<" not in result
 
 
+def test_a_marker_on_only_one_side_keeps_the_other_edit():
+    content = f"<<<<<<< local\n{START}\n- nota\n{END}\n=======\nManual editado.\n>>>>>>> remoto\n"
+    result = upsert_managed_block(content, "auto-backlinks", "- nova")
+    assert "Manual editado." in result
+    assert "- nova" in result
+    assert result.count(START) == 1
+    assert result.count(END) == 1
+
+
 def test_a_broken_side_of_the_clash_loses_to_one_well_formed_block():
     broken = f"{START}\n- a\n{END}\n{START}\n- b\n{END}\n"
     clean = f"{START}\n- c\n{END}\n"
