@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Body, Request
@@ -81,7 +80,12 @@ def sync_bootstrap(request: Request) -> Response:
     refused = _refuse(request)
     if refused is not None:
         return refused
-    from zettel.db_sync.bootstrap import BootstrapError, build_bootstrap, package_sha256
+    from zettel.db_sync.bootstrap import (
+        BootstrapError,
+        build_bootstrap,
+        package_destination,
+        package_sha256,
+    )
     from zettel.oplock import LockBusy, OperationLock, lock_path
 
     cfg = request.app.state.service.cfg
@@ -91,7 +95,7 @@ def sync_bootstrap(request: Request) -> Response:
     except LockBusy as exc:
         return Response(str(exc), status_code=409)
     db = request.app.state.service.db()
-    dest = Path(cfg.cache_path) / "bootstrap.zip"
+    dest = package_destination(cfg.cache_path)
     try:
         try:
             epoch = build_bootstrap(cfg, db, dest)

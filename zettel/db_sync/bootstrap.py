@@ -14,6 +14,8 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 
+from ulid import ULID
+
 from zettel.config import AppConfig
 from zettel.state import StateDB
 from zettel.sync_epoch import EPOCH_KEY, ensure_sync_identity, meta_get
@@ -70,6 +72,11 @@ def build_bootstrap(cfg: AppConfig, db: StateDB, dest: Path) -> str:
             vault = Path(cfg.vault_path)
             for folder in _FOLDERS:
                 _add_tree(archive, vault / folder, f"{VAULT_PREFIX}{folder}/")
+            _add_tree(
+                archive,
+                vault / ".claude" / "skills",
+                f"{VAULT_PREFIX}.claude/skills/",
+            )
             _add_tree(archive, vault / ".obsidian", f"{VAULT_PREFIX}.obsidian/", obsidian=True)
     except Exception:
         partial.unlink(missing_ok=True)
@@ -78,6 +85,11 @@ def build_bootstrap(cfg: AppConfig, db: StateDB, dest: Path) -> str:
         snapshot.unlink(missing_ok=True)
     partial.replace(dest)
     return epoch
+
+
+def package_destination(cache: Path) -> Path:
+    """One archive path per download. Two responses must not share the file."""
+    return Path(cache) / f"bootstrap-{ULID()}.zip"
 
 
 def package_sha256(path: Path) -> str:

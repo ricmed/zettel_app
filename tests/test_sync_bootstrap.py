@@ -12,6 +12,7 @@ from zettel.db_sync.bootstrap import (
     build_bootstrap,
     confirm_bootstrap,
     install_bootstrap,
+    package_destination,
 )
 from zettel.state import StateDB
 from zettel.sync_epoch import EPOCH_KEY, ensure_sync_identity, meta_get
@@ -27,6 +28,10 @@ def _hub(tmp_path):
     (vault / ".obsidian").mkdir()
     (vault / ".obsidian" / "graph.json").write_text("{}", encoding="utf-8")
     (vault / ".obsidian" / "workspace.json").write_text("local", encoding="utf-8")
+    skill = vault / ".claude" / "skills" / "pacote"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("skill", encoding="utf-8")
+    (vault / ".claude" / "settings.json").write_text("local", encoding="utf-8")
     chroma = tmp_path / "chroma"
     chroma.mkdir()
     (chroma / "chroma.sqlite3").write_bytes(b"chroma-pronto")
@@ -54,6 +59,8 @@ def test_install_keeps_the_epoch_and_does_not_reindex(tmp_path, monkeypatch):
     assert "vault/30_Permanent/nota.md" in names
     assert "vault/.obsidian/graph.json" in names
     assert "vault/.obsidian/workspace.json" not in names
+    assert "vault/.claude/skills/pacote/SKILL.md" in names
+    assert "vault/.claude/settings.json" not in names
 
     def explode(*_args, **_kwargs):
         raise AssertionError("reindex")
@@ -78,7 +85,18 @@ def test_install_keeps_the_epoch_and_does_not_reindex(tmp_path, monkeypatch):
     assert (dest.chroma_path / "chroma.sqlite3").read_bytes() == b"chroma-pronto"
     assert (dest.vault_path / "30_Permanent" / "nota.md").read_text(encoding="utf-8") == "tese"
     assert (dest.vault_path / ".obsidian" / "graph.json").is_file()
+    assert (dest.vault_path / ".claude" / "skills" / "pacote" / "SKILL.md").read_text(
+        encoding="utf-8"
+    ) == "skill"
     confirm_bootstrap(dest, epoch)
+
+
+def test_each_download_gets_its_own_archive(tmp_path):
+    one = package_destination(tmp_path)
+    two = package_destination(tmp_path)
+    assert one != two
+    assert one.parent == two.parent == tmp_path
+    assert one.name.startswith("bootstrap-") and one.suffix == ".zip"
 
 
 def test_a_different_embedding_model_is_refused_before_replace(tmp_path):

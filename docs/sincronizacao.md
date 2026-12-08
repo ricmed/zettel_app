@@ -39,7 +39,7 @@ Para ficar igual à VPS de uma vez, no PC:
 python -m zettel db-sync --from-hub
 ```
 
-O comando baixa o banco, o Chroma e o vault. A época não muda e o embedding não é chamado de novo. Código 0 imprime `Igual ao hub`.
+O comando baixa o banco, o Chroma e o vault, inclusive `.claude/skills/`. A época não muda e o embedding não é chamado de novo. Código 0 imprime `Igual ao hub`.
 
 ## Ver também
 
