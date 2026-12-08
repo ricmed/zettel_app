@@ -144,6 +144,10 @@ def strip_matching_wikilinks(text: str, link_targets: set[str]) -> str:
 
 
 _MARKER_RE = re.compile(r"<!-- zettel:([\w-]+):(start|end) -->")
+_SYNC_CONFLICT_RE = re.compile(
+    r"<<<<<<< local\n(.*?)=======\n(.*?)>>>>>>> remoto\n?",
+    re.DOTALL,
+)
 
 
 class MalformedManagedBlock(ValueError):
@@ -192,6 +196,46 @@ def _managed_block_span(content: str, block_name: str) -> tuple[int, int] | None
     return start_idx, end_idx + len(end_tag)
 
 
+def choose_sync_conflict_side(local: str, remote: str) -> str:
+    """One side of a clash that contains a managed block.
+
+    A well-formed side wins over a broken one. Two well-formed sides keep the
+    longer text, which is the index that already lists more notes. Prose with
+    no managed marker is not decided here.
+    """
+    local_bad = bool(malformed_managed_blocks(local))
+    remote_bad = bool(malformed_managed_blocks(remote))
+    if local_bad and not remote_bad:
+        return remote
+    if remote_bad and not local_bad:
+        return local
+    if len(remote) > len(local):
+        return remote
+    return local
+
+
+def unwrap_sync_conflict_blocks(content: str) -> str:
+    """Remove clash markers that duplicated a managed block.
+
+    A clash of ordinary prose stays marked. A clash that contains ``<!-- zettel:``
+    markers keeps one side, so the note still has a single start and a single end.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        local, remote = match.group(1), match.group(2)
+        if "<!-- zettel:" not in local and "<!-- zettel:" not in remote:
+            return match.group(0)
+        return choose_sync_conflict_side(local, remote)
+
+    current = content
+    for _ in range(5):
+        updated = _SYNC_CONFLICT_RE.sub(replace, current)
+        if updated == current:
+            return current
+        current = updated
+    return current
+
+
 def malformed_managed_blocks(content: str) -> list[str]:
     """Names of the managed blocks in ``content`` whose markers are malformed, sorted."""
     seen: dict[str, list[str]] = {}
@@ -234,6 +278,7 @@ def vault_notes_with_malformed_blocks(vault_path: Path) -> list[tuple[Path, list
 
 def read_managed_block(content: str, block_name: str) -> str | None:
     """Extract the content of a managed block, or None if absent or malformed."""
+    content = unwrap_sync_conflict_blocks(content)
     try:
         span = _managed_block_span(content, block_name)
     except MalformedManagedBlock:
@@ -248,8 +293,11 @@ def upsert_managed_block(content: str, block_name: str, new_inner: str) -> str:
     """Insert or replace a managed block. Preserves content outside the block.
 
     Raises :class:`MalformedManagedBlock` instead of writing when the block's
-    markers are not exactly one start followed by one end.
+    markers are not exactly one start followed by one end. A sync clash that
+    duplicated the block is unwrapped first: that copy is the merge's own text,
+    and the new inner replaces the one block that remains.
     """
+    content = unwrap_sync_conflict_blocks(content)
     start_tag, end_tag = _block_pattern(block_name)
     block_text = f"{start_tag}\n{new_inner}\n{end_tag}"
 

@@ -26,6 +26,31 @@ END = "<!-- zettel:auto-backlinks:end -->"
 MANUAL = "MEU TEXTO MANUAL"
 
 
+def test_a_sync_clash_is_unwrapped_before_the_block_is_replaced():
+    content = (
+        f"antes\n<<<<<<< local\n{START}\n- a\n{END}\n=======\n{START}\n- b\n{END}\n"
+        f">>>>>>> remoto\n\ndepois {MANUAL}\n"
+    )
+    result = upsert_managed_block(content, "auto-backlinks", "- nova")
+    assert result.count(START) == 1
+    assert result.count(END) == 1
+    assert "- nova" in result
+    assert "antes" in result
+    assert MANUAL in result
+    assert "<<<<<<<" not in result
+
+
+def test_a_broken_side_of_the_clash_loses_to_one_well_formed_block():
+    broken = f"{START}\n- a\n{END}\n{START}\n- b\n{END}\n"
+    clean = f"{START}\n- c\n{END}\n"
+    content = f"<<<<<<< local\n{broken}=======\n{clean}>>>>>>> remoto\n"
+    result = upsert_managed_block(content, "auto-backlinks", "- nova")
+    assert result.count(START) == 1
+    assert result.count(END) == 1
+    assert "- nova" in result
+    assert "- b" not in result
+
+
 def test_orphan_start_does_not_erase_the_text_after_it():
     """The reported case: the author deleted the end marker, then wrote below."""
     content = f"# T\n\n{START}\n- old\n\n{MANUAL}\n"

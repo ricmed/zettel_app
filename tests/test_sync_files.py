@@ -22,6 +22,18 @@ def test_edits_in_different_paragraphs_both_survive():
     assert "<<<<<<<" not in merged
 
 
+def test_a_managed_block_clash_keeps_one_block():
+    start = "<!-- zettel:auto-chapter-map:start -->"
+    end = "<!-- zettel:auto-chapter-map:end -->"
+    local = f"# Indice do pc\n\n{start}\n- antiga\n- do pc\n- da ztl\n{end}\n"
+    remote = f"# Indice da vps\n\n{start}\n- antiga\n- da vps\n{end}\n"
+    merged = merge_text(None, local, remote)
+    assert merged.count(start) == 1
+    assert merged.count(end) == 1
+    assert "<<<<<<<" not in merged
+    assert "- da ztl" in merged
+
+
 def test_the_same_line_keeps_both_sides():
     meta = {"title": "T"}
     base = compose_note(meta, "Um.\n")
