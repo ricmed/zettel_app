@@ -117,4 +117,8 @@ Restore decrypts into that temporary zip, reads the central directory and `manif
 
 ## Addendum (2026-12-06): restore rotates the sync epoch (issue #488)
 
-**Status:** Accepted amendment. `app_meta` holds `device_id` and `sync_epoch` (ULIDs). `restore` and `init --reset` mint a new epoch after the database is the one just written. That database is the source of truth. The other instance does not rebase: `zettel db-sync --seed-from` replaces its `state.db` with a `conn.backup` snapshot (the `embeddings` table is inside that file) and rebuilds Chroma from those rows, without calling the embedding provider. The adopted file keeps the exporter's epoch. Litestream is not part of this path.
+**Status:** Accepted amendment. `app_meta` holds `device_id` and `sync_epoch` (ULIDs). `restore` and `init --reset` mint a new epoch after the database is the one just written. That database is the source of truth. The other instance does not rebase.
+
+## Addendum (2026-12-08): the replica installs the hub in one command (#500)
+
+**Status:** Accepted amendment. `GET /sync/bootstrap` on the hub, with `ZETTEL_SYNC_TOKEN`, returns one zip: a consistent `state.db` (its current `sync_epoch` unchanged), the `chroma/` directory as stored, and the vault folders. `zettel db-sync --from-hub` on the replica checks the SHA-256 and the embedding identity, then replaces those files. It does not rotate the epoch and does not rebuild Chroma. Exit 0 only when the installed epoch matches the hub and the replica's doctor rows pass. Litestream is not part of this path.

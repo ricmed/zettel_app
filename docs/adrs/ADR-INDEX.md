@@ -178,7 +178,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-06
-- **Summary**: With `sync.carry_note_bodies`, markdown is flushed into the row before a payload and written back with a three-way merge against a local base. Images travel by SHA-256 in `asset_blobs` and land in `90_Assets/`. The row merge stays the sqlite-sync CRDT. Syncthing still carries the rest of the vault.
+- **Summary**: With `sync.carry_note_bodies`, markdown is flushed into the row before a payload and written back with a three-way merge against a local base. Images travel by SHA-256 in `asset_blobs` and land in `90_Assets/`. Other vault files travel in `vault_files`. The row merge stays the sqlite-sync CRDT.
 - **Link**: [`ADR-076-vault-files-merge-from-sync.md`](./generated/INFRA/ADR-076-vault-files-merge-from-sync.md)
 
 ---
@@ -742,6 +742,12 @@
 | **Modules Covered** | 13 |
 
 The counts in this file are pinned to `docs/adrs/generated/` by `tests/test_docs_adr_references.py`.
+
+---
+
+## Status Update (2026-12-08, hub bootstrap)
+
+✅ **ADR-072:** `GET /sync/bootstrap` and `zettel db-sync --from-hub` install the hub's database, Chroma directory and vault. The epoch stays the hub's. The command does not rebuild Chroma (#500).
 
 ---
 

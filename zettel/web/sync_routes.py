@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Body, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 
 from zettel.web.security import sync_token, sync_token_ok
 
@@ -70,6 +71,47 @@ def sync_push(request: Request, payload: bytes = Body(default=b"")) -> Response:
         content=outgoing,
         media_type="application/octet-stream",
         headers={"X-Sync-Epoch": epoch, "X-Sync-Role": cfg.sync.role},
+    )
+
+
+@router.get("/sync/bootstrap")
+def sync_bootstrap(request: Request) -> Response:
+    """The hub's database, Chroma and vault. The epoch is the one already stored."""
+    refused = _refuse(request)
+    if refused is not None:
+        return refused
+    from zettel.db_sync.bootstrap import (
+        BootstrapError,
+        build_bootstrap,
+        package_destination,
+        package_sha256,
+    )
+    from zettel.oplock import LockBusy, OperationLock, lock_path
+
+    cfg = request.app.state.service.cfg
+    lock = OperationLock(lock_path(cfg))
+    try:
+        lock.acquire("bootstrap", "web")
+    except LockBusy as exc:
+        return Response(str(exc), status_code=409)
+    db = request.app.state.service.db()
+    dest = package_destination(cfg.cache_path)
+    try:
+        try:
+            epoch = build_bootstrap(cfg, db, dest)
+        except BootstrapError as exc:
+            dest.unlink(missing_ok=True)
+            return Response(str(exc), status_code=409)
+        digest = package_sha256(dest)
+    finally:
+        db.close()
+        lock.release()
+    return FileResponse(
+        dest,
+        media_type="application/zip",
+        filename="bootstrap.zip",
+        headers={"X-Sync-Epoch": epoch, "X-Sync-Sha256": digest},
+        background=BackgroundTask(dest.unlink, missing_ok=True),
     )
 
 

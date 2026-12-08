@@ -1036,9 +1036,10 @@ def _missing_notes(
 
     missing = cascade_missing(cfg, db, vault=cfg.vault_path, seen=set(run.seen))
     removed_notes = [item["id"] for item in missing if item["kind"] == "nota"]
-    idx = vectors.index()
-    if idx is not None and removed_notes:
-        idx.delete_permanent_notes(removed_notes)
+    if removed_notes:
+        idx = vectors.index()
+        if idx is not None:
+            idx.delete_permanent_notes(removed_notes)
     return {"missing": missing, "pruned": len(missing)}
 
 

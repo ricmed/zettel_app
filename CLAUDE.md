@@ -244,15 +244,17 @@ The citation is derived by code, never through the LLM. `resolve_citation(source
 - `zettel.decision.client.get_decision_client` is the one seam; `tests/conftest.py` replaces the SDK builder. Siblings import by absolute path; `__init__` re-exports nothing.
 - Tools: `scripts/probe_jev_gold.py`, `scripts/report_decision_shadow.py`, `scripts/export_decision_gold.py --site ...` (blind sheet, refuses to overwrite without `--force`), `scripts/score_decision_gold.py`.
 
-### LLM cost pre-flight (`preflight.py`, ADR-037)
+### Instance sync (`zettel/db_sync/`, ADR-072, ADR-075)
 
 `/sync/push` and `/sync/pull` use `ZETTEL_SYNC_TOKEN` and only answer when `sync.role` is `hub`. A `replica` pulls `sync.upstream_url` and does not promote itself if the hub is down. `sync.interval_seconds: null` uses `web.auto_sync_interval_seconds` (ADR-075). `zettel/db_sync/` replicates synced tables with sqlite-sync payloads. The merge is the extension's CRDT: deletes win, including `llm_cache`. It does not enforce the domain status rules. `cloudsync_network_init` is not used.
 
 `POST /sync/lease` reserves extract, connect, garden and summarize ids on the hub (`sync_leases`, not replicated, `sync.lease_seconds`). A replica with no hub runs the phase anyway. Two connects that reach the hub do not both take the same concept (#495). `sync.carry_note_bodies` (default off) flushes markdown into the row and writes it back with a three-way merge against local `sync_file_bases`; `90_Assets` travels by hash in `asset_blobs`. The row merge stays the sqlite-sync CRDT. `vault_files` plus `GET /sync/blob/{sha256}` carry `00_Inbox/`, templates, canvases, skills and `.obsidian/graph.json`. `workspace.json` and `.obsidian/cache` stay on the machine. Compose has no Syncthing service (ADR-076, #498). A vault file that disappears deletes the row, manual or pipeline: a SRC takes its notes, a granular LIT takes its concepts and ZTLs and keeps the chunk, a ZTL takes its edges and hub MOC. The body lasts `sync.undelete_hours` for `sync-manual --undelete`. The marker blocks a recreated row until the peer sends `X-Sync-Applied` (ADR-030).
 
-`app_meta.sync_epoch` is a ULID. `restore` and `init --reset` mint a new one: that database is the source of truth, and `zettel db-sync --seed-from` replaces the other side with a `conn.backup` snapshot (embeddings included) and rebuilds Chroma from those rows without calling the provider. There is no rebase (ADR-072).
+`app_meta.sync_epoch` is a ULID. `restore` and `init --reset` mint a new one. `GET /sync/bootstrap` and `zettel db-sync --from-hub` copy the hub's database, Chroma directory and vault, including `.claude/skills`, and keep that epoch. They do not call the embedding provider (ADR-072).
 
 `runs`, `run_usage` and `garden_reports` carry a global `run_uid` (ULID). `run_id` stays the local integer `web_job_runs` uses. `note_connections` and `review_events` store that `run_uid`. Opening an older `state.db` adds the column and backfills one ULID per existing run. The rows are not transported until sync ships a finished run.
+
+### LLM cost pre-flight (`preflight.py`, ADR-037)
 
 `estimate_extract` / `estimate_connect` / `estimate_article` / `estimate_summarize` / `estimate_garden` are **pure functions, no LLM call**, returning a frozen `PreflightEstimate`. With history for the phase's current model, `phase_history` reads `run_usage`; otherwise `chars // 4` and the config targets (`extraction.preflight_output_tokens_per_chunk`, `linking.preflight_output_tokens_per_note` — targets, not caps). `price_calls` prices one request at a time (tiered prices). The response cache is not discounted (upper bound). `cli.deps.preflight_gate` asks; `--yes` or a non-TTY stdin passes; the `run_*` functions never ask. Wired into `extract`, `connect`, `run-all` and `article`; `garden --plan` prints an estimate with no gate. The web worker does not ask: `/pipeline` shows the estimate beside the button.
 

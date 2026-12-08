@@ -78,6 +78,9 @@ def test_hub_push_and_pull_use_the_sync_token(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("SESSION_SECRET", SECRET)
     monkeypatch.setenv("ZETTEL_SYNC_TOKEN", "segredo-sync")
+    monkeypatch.delenv("ZETTEL_SYNC_ROLE", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_UPSTREAM_URL", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_CARRY_NOTE_BODIES", raising=False)
     with TestClient(create_app(config)) as client:
         denied = client.post("/sync/push", content=b"")
         assert denied.status_code == 401
