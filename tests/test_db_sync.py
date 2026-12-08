@@ -114,6 +114,78 @@ def test_delete_wins_over_a_concurrent_edit_and_the_cache_delete_travels():
     right.close()
 
 
+def test_relax_keeps_the_composite_key_and_the_foreign_key():
+    from zettel.db_sync.relax import relax_timestamps
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE notes (note_id TEXT PRIMARY KEY)")
+    conn.execute(
+        """CREATE TABLE decision_shadow (
+            site TEXT NOT NULL,
+            subject_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (site, subject_id),
+            FOREIGN KEY (subject_id) REFERENCES notes(note_id)
+        )"""
+    )
+    assert relax_timestamps(conn, "decision_shadow")
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE name='decision_shadow'").fetchone()[0]
+    assert "PRIMARY KEY (site, subject_id)" in sql
+    assert "FOREIGN KEY (subject_id) REFERENCES notes(note_id)" in sql
+    assert "site TEXT NOT NULL" in sql
+    assert "created_at TEXT NOT NULL" not in sql
+    assert "updated_at TEXT NOT NULL" not in sql
+    conn.close()
+
+
+def test_one_payload_opens_every_table_that_rejects_a_null_timestamp():
+    from zettel.db_sync import export_payload, import_payload
+
+    sender = sqlite3.connect(":memory:")
+    receiver = sqlite3.connect(":memory:")
+    sender.executescript(
+        """
+        CREATE TABLE notes (note_id TEXT PRIMARY KEY, updated_at TEXT);
+        CREATE TABLE mocs (moc_id TEXT PRIMARY KEY, updated_at TEXT);
+        """
+    )
+    receiver.executescript(
+        """
+        CREATE TABLE notes (note_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL);
+        CREATE TABLE mocs (moc_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL);
+        """
+    )
+    prepare(sender)
+    prepare(receiver)
+    sender.execute("INSERT INTO notes (note_id, updated_at) VALUES ('n1', NULL)")
+    sender.execute("INSERT INTO mocs (moc_id, updated_at) VALUES ('m1', NULL)")
+    sender.commit()
+    import_payload(receiver, export_payload(sender))
+    assert receiver.execute("SELECT updated_at FROM notes").fetchone()[0]
+    assert receiver.execute("SELECT updated_at FROM mocs").fetchone()[0]
+    sender.close()
+    receiver.close()
+
+
+def test_a_null_updated_at_from_the_peer_still_applies():
+    from zettel.db_sync import export_payload, import_payload
+
+    sender = sqlite3.connect(":memory:")
+    receiver = sqlite3.connect(":memory:")
+    sender.execute("CREATE TABLE notes (note_id TEXT PRIMARY KEY, updated_at TEXT)")
+    receiver.execute("CREATE TABLE notes (note_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL)")
+    prepare(sender)
+    prepare(receiver)
+    sender.execute("INSERT INTO notes (note_id, updated_at) VALUES ('n1', NULL)")
+    sender.commit()
+    import_payload(receiver, export_payload(sender))
+    row = receiver.execute("SELECT updated_at FROM notes WHERE note_id='n1'").fetchone()
+    assert row[0]
+    sender.close()
+    receiver.close()
+
+
 def test_a_real_state_db_ships_an_llm_cache_delete(tmp_path):
     origin = StateDB(tmp_path / "a.db")
     other = StateDB(tmp_path / "b.db")

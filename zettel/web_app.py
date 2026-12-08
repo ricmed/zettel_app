@@ -827,6 +827,8 @@ class WebWorker:
         db = self._db()
         try:
             replicate_once(cfg, db)
+        except Exception:
+            logger.exception("Sync com o hub falhou; a replica continua replica")
         finally:
             db.close()
 
