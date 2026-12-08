@@ -13,6 +13,30 @@ from zettel.web import create_app
 from tests.web_support import SECRET, write_web_config
 
 
+def test_sync_env_overrides_yaml_and_blank_keeps_it(monkeypatch):
+    from zettel.config import SyncConfig, _apply_sync_env
+
+    base = AppConfig(sync=SyncConfig(role="autonomous", upstream_url="", carry_note_bodies=False))
+    monkeypatch.delenv("ZETTEL_SYNC_ROLE", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_UPSTREAM_URL", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_CARRY_NOTE_BODIES", raising=False)
+    assert _apply_sync_env(base).sync.role == "autonomous"
+
+    monkeypatch.setenv("ZETTEL_SYNC_ROLE", "replica")
+    monkeypatch.setenv("ZETTEL_SYNC_UPSTREAM_URL", "https://zettel-app.ricmed.dev")
+    monkeypatch.setenv("ZETTEL_SYNC_CARRY_NOTE_BODIES", "true")
+    applied = _apply_sync_env(base).sync
+    assert applied.role == "replica"
+    assert applied.upstream_url == "https://zettel-app.ricmed.dev"
+    assert applied.carry_note_bodies is True
+
+    monkeypatch.setenv("ZETTEL_SYNC_ROLE", " ")
+    monkeypatch.setenv("ZETTEL_SYNC_CARRY_NOTE_BODIES", "false")
+    cleared = _apply_sync_env(base).sync
+    assert cleared.role == "autonomous"
+    assert cleared.carry_note_bodies is False
+
+
 def test_null_interval_follows_the_vault_watcher():
     cfg = AppConfig(web={"auto_sync_interval_seconds": 10})
     assert cfg.sync.interval_seconds is None

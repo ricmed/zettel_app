@@ -85,7 +85,7 @@ docker compose run --rm zettel python -m zettel <command>
 - Python 3.12, venv at `.venv/`, `pyproject.toml` + `uv.lock` (`pylock.toml` is `uv export --format pylock.toml`). The `dev` group holds test-only packages (`hypothesis`, `pytest`, `ruff`).
 - torch/torchvision come in through Docling. The `cpu` and `cu126` extras (conflicting, both `<2.14`) only pick the build from the PyTorch index. uv has no default extra: after `uv sync --extra ...` run with `uv run --no-sync` or the venv interpreter, or a plain `uv run` swaps in Docling's PyPI torch.
 - The cu126 Windows `torchvision` wheels in `uv.lock` carry hashes measured from the download (that index publishes no sha256). On a torch/torchvision hash mismatch the setup script refreshes only those two lock entries and syncs once more.
-- `.env` is loaded by python-dotenv (not system env vars). `SESSION_SECRET` (web login) and `ZETTEL_MCP_TOKEN` are read from the process environment at startup, not from `config.yaml`. `ZETTEL_CONFIG` points `create_app()` / `WebApplication` at an alternate YAML (tests).
+- `.env` is loaded by python-dotenv (not system env vars). `SESSION_SECRET` (web login), `ZETTEL_MCP_TOKEN` and `ZETTEL_SYNC_TOKEN` are read from the process environment at startup, not from `config.yaml`. `ZETTEL_SYNC_ROLE`, `ZETTEL_SYNC_UPSTREAM_URL` and `ZETTEL_SYNC_CARRY_NOTE_BODIES`, when non-empty, override `sync.*` after the YAML load (Coolify panel or `.env`). `ZETTEL_CONFIG` points `create_app()` / `WebApplication` at an alternate YAML (tests).
 - `config.device` is `auto`.
 
 ### CI and test strategy (ADR-065)

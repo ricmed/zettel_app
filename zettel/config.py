@@ -7,6 +7,7 @@ os Field defaults usados como fallback (YAML ausente, chave omitida, testes).
 from __future__ import annotations
 
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -955,9 +956,42 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         logger.warning("Arquivo de config não encontrado: %s — usando defaults", config_path)
 
     if not data:
-        return _default_app_config(project_root)
+        return _apply_sync_env(_default_app_config(project_root))
 
-    return AppConfig(**_anchor_relative_paths(data, project_root))
+    return _apply_sync_env(AppConfig(**_anchor_relative_paths(data, project_root)))
+
+
+def _apply_sync_env(cfg: AppConfig) -> AppConfig:
+    """Coolify and the local ``.env`` override the three sync knobs that differ per machine.
+
+    An empty or absent variable keeps the YAML value. ``config.yaml`` stays the
+    committed default (autonomous, no upstream).
+    """
+    updates: dict[str, Any] = {}
+    role = os.environ.get("ZETTEL_SYNC_ROLE", "").strip()
+    if role:
+        if role not in ("hub", "replica", "autonomous"):
+            raise ValueError(
+                f"ZETTEL_SYNC_ROLE deve ser hub, replica ou autonomous, obtido {role!r}."
+            )
+        updates["role"] = role
+    upstream = os.environ.get("ZETTEL_SYNC_UPSTREAM_URL", "").strip()
+    if upstream:
+        updates["upstream_url"] = upstream
+    carry = os.environ.get("ZETTEL_SYNC_CARRY_NOTE_BODIES", "").strip()
+    if carry:
+        updates["carry_note_bodies"] = _env_bool("ZETTEL_SYNC_CARRY_NOTE_BODIES", carry)
+    if not updates:
+        return cfg
+    return cfg.model_copy(update={"sync": cfg.sync.model_copy(update=updates)})
+
+
+def _env_bool(name: str, raw: str) -> bool:
+    if raw.lower() in ("1", "true", "yes", "on"):
+        return True
+    if raw.lower() in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} deve ser true ou false, obtido {raw!r}.")
 
 
 def llm_phase(cfg: Any, phase: str) -> LLMPhaseConfig:

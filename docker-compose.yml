@@ -10,8 +10,16 @@ services:
         TORCH_EXTRA: ${TORCH_EXTRA:-cpu}
     image: zettel-app
     env_file: .env
+    environment:
+      # O painel do Coolify preenche o .env deste recurso. Vazio mantem o config.yaml.
+      ZETTEL_SYNC_ROLE: ${ZETTEL_SYNC_ROLE:-}
+      ZETTEL_SYNC_UPSTREAM_URL: ${ZETTEL_SYNC_UPSTREAM_URL:-}
+      ZETTEL_SYNC_CARRY_NOTE_BODIES: ${ZETTEL_SYNC_CARRY_NOTE_BODIES:-}
+      ZETTEL_SYNC_TOKEN: ${ZETTEL_SYNC_TOKEN:-}
     ports:
-      - "5000:5000"
+      # Porta do host. Dentro do container continua 5000. No Coolify, outro recurso
+      # na mesma VPS usa ZETTEL_PUBLISH_PORT=5001 para nao disputar a 5000.
+      - "${ZETTEL_PUBLISH_PORT:-5000}:5000"
     volumes:
       - ./data:/app/data # state.db, chroma, inbox, cache
       - ./vault:/app/vault # abra esta pasta no Obsidian
