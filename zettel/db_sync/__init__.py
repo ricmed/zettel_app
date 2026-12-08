@@ -10,10 +10,13 @@ section 9.2 of the sync analysis.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from zettel.db_sync.extension import load_cloudsync
 from zettel.db_sync.tables import SKIP_SCHEMA_CHECKS, SYNC_TABLES
+
+_NOT_NULL = re.compile(r"NOT NULL constraint failed: (\w+)\.(created_at|updated_at)")
 
 _ENCODE = """
 SELECT cloudsync_payload_encode(
@@ -43,9 +46,32 @@ def export_payload(conn: sqlite3.Connection) -> bytes | None:
 
 
 def import_payload(conn: sqlite3.Connection, payload: bytes | None) -> None:
-    """Apply one peer blob. ``None`` and empty blobs are ignored."""
+    """Apply one peer blob. ``None`` and empty blobs are ignored.
+
+    A NULL ``created_at`` or ``updated_at`` would abort the statement. That
+    column is opened once and the same blob is applied again.
+    """
     if not payload:
         return
+    try:
+        _apply_payload(conn, payload)
+    except sqlite3.IntegrityError as exc:
+        conn.rollback()
+        match = _NOT_NULL.search(str(exc))
+        if match is None or match.group(1) not in SYNC_TABLES:
+            raise
+        from zettel.db_sync.relax import relax_timestamps
+
+        if not relax_timestamps(conn, match.group(1)):
+            raise
+        prepare(conn)
+        _apply_payload(conn, payload)
+    from zettel.db_sync.relax import fill_blank_timestamps
+
+    fill_blank_timestamps(conn, SYNC_TABLES)
+
+
+def _apply_payload(conn: sqlite3.Connection, payload: bytes) -> None:
     conn.execute("SELECT cloudsync_payload_apply(?)", (payload,))
     conn.commit()
 

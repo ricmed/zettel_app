@@ -114,6 +114,24 @@ def test_delete_wins_over_a_concurrent_edit_and_the_cache_delete_travels():
     right.close()
 
 
+def test_a_null_updated_at_from_the_peer_still_applies():
+    from zettel.db_sync import export_payload, import_payload
+
+    sender = sqlite3.connect(":memory:")
+    receiver = sqlite3.connect(":memory:")
+    sender.execute("CREATE TABLE notes (note_id TEXT PRIMARY KEY, updated_at TEXT)")
+    receiver.execute("CREATE TABLE notes (note_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL)")
+    prepare(sender)
+    prepare(receiver)
+    sender.execute("INSERT INTO notes (note_id, updated_at) VALUES ('n1', NULL)")
+    sender.commit()
+    import_payload(receiver, export_payload(sender))
+    row = receiver.execute("SELECT updated_at FROM notes WHERE note_id='n1'").fetchone()
+    assert row[0]
+    sender.close()
+    receiver.close()
+
+
 def test_a_real_state_db_ships_an_llm_cache_delete(tmp_path):
     origin = StateDB(tmp_path / "a.db")
     other = StateDB(tmp_path / "b.db")
