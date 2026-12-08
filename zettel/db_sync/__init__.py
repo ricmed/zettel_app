@@ -53,21 +53,22 @@ def import_payload(conn: sqlite3.Connection, payload: bytes | None) -> None:
     """
     if not payload:
         return
-    try:
-        _apply_payload(conn, payload)
-    except sqlite3.IntegrityError as exc:
-        conn.rollback()
-        match = _NOT_NULL.search(str(exc))
-        if match is None or match.group(1) not in SYNC_TABLES:
-            raise
-        from zettel.db_sync.relax import relax_timestamps
+    from zettel.db_sync.relax import fill_blank_timestamps, relax_timestamps
 
-        if not relax_timestamps(conn, match.group(1)):
-            raise
-        prepare(conn)
-        _apply_payload(conn, payload)
-    from zettel.db_sync.relax import fill_blank_timestamps
-
+    for _ in range(len(SYNC_TABLES) + 1):
+        try:
+            _apply_payload(conn, payload)
+            break
+        except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            match = _NOT_NULL.search(str(exc))
+            if match is None or match.group(1) not in SYNC_TABLES:
+                raise
+            if not relax_timestamps(conn, match.group(1)):
+                raise
+            prepare(conn)
+    else:
+        raise sqlite3.IntegrityError("payload ainda viola created_at ou updated_at")
     fill_blank_timestamps(conn, SYNC_TABLES)
 
 
