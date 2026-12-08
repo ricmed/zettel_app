@@ -81,6 +81,9 @@ def test_the_hub_serves_a_blob_by_hash(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("SESSION_SECRET", SECRET)
     monkeypatch.setenv("ZETTEL_SYNC_TOKEN", "segredo-sync")
+    monkeypatch.delenv("ZETTEL_SYNC_ROLE", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_UPSTREAM_URL", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_CARRY_NOTE_BODIES", raising=False)
     data = b"arquivo"
     digest = hashlib.sha256(data).hexdigest()
     headers = {"Authorization": "Bearer segredo-sync"}

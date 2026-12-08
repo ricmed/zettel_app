@@ -33,6 +33,14 @@ sync:
 
 Na VPS o papel é `hub`. No PC é `replica`, com `upstream_url` apontando para a VPS. A réplica não vira hub se a VPS cair.
 
+Para ficar igual à VPS de uma vez, no PC:
+
+```bash
+python -m zettel db-sync --from-hub
+```
+
+O comando baixa o banco, o Chroma e o vault. A época não muda e o embedding não é chamado de novo. Código 0 imprime `Igual ao hub`.
+
 ## Ver também
 
 - [Notas manuais e proveniência](notas-manuais.md)

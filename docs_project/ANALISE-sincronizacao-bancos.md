@@ -363,9 +363,9 @@ Um caso concreto. VPS e PC estão na época A. Na segunda a VPS gerou um lote ru
 
 `init --reset` entra na mesma regra: o banco vazio é a época nova, e o outro lado a adota.
 
-1. `restore`, `init --reset` e o bootstrap geram uma época nova.
-2. A outra instância, ao ver a época diferente, substitui o próprio `state.db` pelo snapshot e rematerializa o vault. Não envia as linhas que tinha.
-3. **Bootstrap** é o snapshot da opção B: `conn.backup` do `state.db` mais a tabela `embeddings`, e o Chroma reconstruído localmente sem chamar o provedor. O comando é `zettel db-sync --seed-from <url>`, com a url de quem restaurou.
+1. `restore` e `init --reset` geram uma época nova. O bootstrap não gera: ele instala a época do hub.
+2. A outra instância, ao ver a época diferente, não faz rebase. `zettel db-sync --from-hub` substitui o banco, o Chroma e os arquivos do vault que vieram do hub. Não envia as linhas que tinha.
+3. **Bootstrap** é `zettel db-sync --from-hub`: o hub manda o `state.db`, a pasta `chroma/` e o vault. A época não muda e o embedding não é chamado.
 
 ---
 
@@ -476,7 +476,7 @@ As camadas 2 e 3 fazem parte da busca normal, online ou não. O ganho não preci
 | **0. Pré-requisitos** | Embedding da fonte em falha aberta no harvest (4.1); tabela `embeddings` e `run_reindex` sem provedor (4.2); checagem de identidade do modelo (4.3) | Harvest completo offline; `reindex` com zero chamadas de embedding |
 | **0b. Busca sem vetor da pergunta** | Camadas 2 e 3 no RRF da busca com vetor; caminho sem vetor com as camadas 1 a 7 (seção 12); medição do piso | Busca responde sem chave de embedding; `retrieval.novector_floor` calibrado no gold set |
 | **Spike I** (até 2 dias) | sqlite-sync + `sqlite-sync-postgres:17` em Docker local; 3 tabelas com FK (`sources`, `chapters`, `chunks`); dois clientes offline editando e convergindo; delete vencendo edição concorrente; extensão carregando no Python 3.12 do Windows e do Linux; resposta sobre a licença | Converge sem violar FK, delete vence, e a licença permite uso pessoal self-hosted. Se passar, I substitui a fase 2 |
-| **1. Bootstrap e épocas** | Snapshot (opção B) para instância nova; `sync_epoch`; `--seed-from`; Litestream para MinIO no Coolify (opcional) | Instância nova sai com banco e Chroma utilizáveis sem chamar embedding; restore no PC ou na VPS faz o outro lado adotar esse banco, sem rebase (10.3) |
+| **1. Bootstrap e épocas** | `db-sync --from-hub` (banco, Chroma e vault, época do hub) | Instância nova fica igual ao hub sem chamar embedding; uma época diferente responde 409 |
 | **2. Replicação** | Opção H (ou I, se o spike passar): `sync_changes`, HLC, `/sync/push`, `/sync/pull`, regras de 9.2, `run_uid`, `sync_conflicts`, papéis hub/réplica/autônomo, `doctor` | Teste de propriedade: duas instâncias com sequências aleatórias de operações, deletes incluídos, convergem para o mesmo estado |
 | **3. Lease** | `/sync/lease` nas fases com LLM | Dois `connect` simultâneos não duplicam ZTL |
 | **4. Opcional** | sqlite-vec no lugar do Chroma (V3), com remedição do piso de relevância | Mesma qualidade de recuperação no gold set, um store a menos |

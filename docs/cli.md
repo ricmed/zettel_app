@@ -63,7 +63,7 @@ O `run-all` encadeia `harvest → extract → review → summarize → connect �
 | [`status`](#status) | Estatísticas do pipeline |
 | [`doctor`](#doctor) | Diagnóstico de configuração e dependências |
 | [`db-report`](#db-report) | Tamanho e conteúdo de `state.db` e Chroma |
-| [`db-sync`](#db-sync) | Época do banco e adoção de um snapshot (`--seed-from`) |
+| [`db-sync`](#db-sync) | Época do banco; `--from-hub` instala o banco, o Chroma e o vault da VPS |
 | [`run-all`](#run-all) | Pipeline completo |
 
 Todos aceitam `--config` / `-c` para apontar um YAML alternativo.
@@ -738,7 +738,7 @@ Os membros são gravados por cima dos caminhos correspondentes. Em seguida, os `
 
 Se o backup não trouxe o Chroma, o comando avisa para rodar `zettel reindex --force` (ou apagar o diretório Chroma antes de um `zettel reindex`) e não roda o reindex. Sem `--force`, um Chroma que já estava no disco continua devolvendo vetores que o SQLite restaurado não tem.
 
-O restore troca `sync_epoch`. Quem restaurou passa a ser a fonte da verdade: a outra instância adota esse banco com `zettel db-sync --seed-from` e não faz rebase.
+O restore troca `sync_epoch`. Quem restaurou passa a ser a fonte da verdade. A outra instância não faz rebase: `zettel db-sync --from-hub` baixa o banco, o Chroma e o vault do hub e conserva a época de lá.
 
 ---
 
@@ -746,14 +746,12 @@ O restore troca `sync_epoch`. Quem restaurou passa a ser a fonte da verdade: a o
 
 ```bash
 python -m zettel db-sync
-python -m zettel db-sync --export snap.db
-python -m zettel db-sync --seed-from snap.db
-python -m zettel db-sync --seed-from https://exemplo/snap.db
+python -m zettel db-sync --from-hub
 ```
 
-Sem flag, imprime `device_id` e `sync_epoch`. `--export` grava um snapshot consistente (`conn.backup`), com a tabela `embeddings`. `--seed-from` substitui o `state.db` local por esse snapshot, conserva a época de quem exportou e reconstrói o Chroma a partir dos vetores já gravados, sem chamar o provedor. Não há rebase: o que só existia do lado que adotou se perde.
+Sem flag, imprime `device_id` e `sync_epoch`. `--from-hub` só roda na réplica: baixa `GET /sync/bootstrap` com `ZETTEL_SYNC_TOKEN`, confere o pacote e substitui o `state.db`, o Chroma e os arquivos do vault que vieram nele. A época fica a do hub. Não chama o provedor de embedding. Código 0 é a frase `Igual ao hub`. Token, rede ou modelo diferente saem com código 1 e o banco local permanece.
 
-`init --reset` e `restore` geram uma época nova. Um `seed-from` não gera outra.
+`init --reset` e `restore` geram uma época nova. `--from-hub` não gera outra.
 
 ---
 

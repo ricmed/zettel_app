@@ -96,11 +96,11 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
     except OSError as exc:
         return f"hub indisponivel ({exc})"
     if status == 409:
-        return "epoca diferente; rode db-sync --seed-from. O papel continua replica."
+        return "epoca diferente; rode db-sync --from-hub. O papel continua replica."
     if status != 200:
         return f"hub respondeu {status}"
     if response_headers.get("x-sync-epoch") and response_headers["x-sync-epoch"] != epoch:
-        return "epoca diferente; rode db-sync --seed-from. O papel continua replica."
+        return "epoca diferente; rode db-sync --from-hub. O papel continua replica."
     prepare(db.conn)
     import_payload(db.conn, body)
     from zettel.db_sync.cascade import ack_tombstones, enforce_tombstones
@@ -131,7 +131,7 @@ def replicate_once(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str:
     except OSError as exc:
         return f"hub indisponivel ({exc})"
     if status == 409:
-        return "epoca diferente; rode db-sync --seed-from. O papel continua replica."
+        return "epoca diferente; rode db-sync --from-hub. O papel continua replica."
     if status != 200:
         return f"hub respondeu {status}"
     import_payload(db.conn, incoming)
