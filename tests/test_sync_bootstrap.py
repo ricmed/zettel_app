@@ -68,6 +68,7 @@ def test_install_keeps_the_epoch_and_does_not_reindex(tmp_path, monkeypatch):
     monkeypatch.setattr("zettel.rebuild.run_reindex", explode)
     monkeypatch.setattr("zettel.index.VectorIndex._embed_document", explode)
     monkeypatch.setattr("zettel.index.VectorIndex.embed_texts", explode)
+    monkeypatch.setattr("zettel.index.peek_stored_embedding_identity", explode)
     dest = AppConfig(
         state_db_path=tmp_path / "pc" / "state.db",
         chroma_path=tmp_path / "pc" / "chroma",
@@ -89,6 +90,52 @@ def test_install_keeps_the_epoch_and_does_not_reindex(tmp_path, monkeypatch):
         encoding="utf-8"
     ) == "skill"
     confirm_bootstrap(dest, epoch)
+
+
+def test_chroma_identity_is_read_without_opening_the_client(tmp_path, monkeypatch):
+    import sqlite3
+
+    cfg, db, epoch = _hub(tmp_path)
+    chroma_db = tmp_path / "chroma" / "chroma.sqlite3"
+    chroma_db.unlink()
+    connection = sqlite3.connect(chroma_db)
+    connection.execute(
+        "CREATE TABLE collection_metadata ("
+        "collection_id TEXT, key TEXT, str_value TEXT, int_value INTEGER, "
+        "float_value REAL, bool_value INTEGER)"
+    )
+    connection.executemany(
+        "INSERT INTO collection_metadata VALUES (?, ?, ?, ?, NULL, NULL)",
+        [
+            ("c", "embedding_provider", "gemini", None),
+            ("c", "embedding_model", "outro-modelo", None),
+            ("c", "embedding_dimensions", None, 8),
+        ],
+    )
+    connection.commit()
+    connection.close()
+    package = tmp_path / "bootstrap.zip"
+    build_bootstrap(cfg, db, package)
+    db.close()
+    original = chroma_db.read_bytes()
+    dest = AppConfig(
+        state_db_path=tmp_path / "pc" / "state.db",
+        chroma_path=tmp_path / "pc" / "chroma",
+        vault_path=tmp_path / "pc" / "vault",
+        cache_path=tmp_path / "pc" / "cache",
+        embedding={"provider": "gemini", "model": "gemini-embedding-2", "dimensions": 8},
+    )
+    StateDB(dest.state_db_path).close()
+    dest.state_db_path.write_bytes(b"local")
+
+    def explode(*_args, **_kwargs):
+        raise AssertionError("chroma aberto")
+
+    monkeypatch.setattr("zettel.index.peek_stored_embedding_identity", explode)
+    with pytest.raises(BootstrapError, match="Modelo de embedding diferente"):
+        install_bootstrap(dest, package, epoch)
+    assert dest.state_db_path.read_bytes() == b"local"
+    assert chroma_db.read_bytes() == original
 
 
 def test_each_download_gets_its_own_archive(tmp_path):

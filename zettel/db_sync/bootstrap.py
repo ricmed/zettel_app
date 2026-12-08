@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import zipfile
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from ulid import ULID
@@ -168,7 +169,7 @@ def install_bootstrap(cfg: AppConfig, package: Path, epoch: str) -> None:
     try:
         try:
             _extract(package, work)
-            _require_identity(cfg, package, work)
+            _require_identity(cfg, work)
             stored = _epoch_of(work / STATE_MEMBER)
             if stored != epoch:
                 raise BootstrapError("A época de dentro do pacote não é a do hub.")
@@ -241,12 +242,10 @@ def _compress(filename: str) -> int:
     return zipfile.ZIP_STORED
 
 
-def _extract(package: Path, work: Path, *, prefix: str | None = None) -> None:
+def _extract(package: Path, work: Path) -> None:
     with zipfile.ZipFile(package) as archive:
         for info in archive.infolist():
             if info.is_dir():
-                continue
-            if prefix is not None and not info.filename.startswith(prefix):
                 continue
             target = _member_target(work, info.filename)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -278,8 +277,8 @@ def _inside(path: Path, root: Path) -> bool:
     return True
 
 
-def _require_identity(cfg: AppConfig, package: Path, work: Path) -> None:
-    from zettel.index import embedding_identity_conflict, peek_stored_embedding_identity
+def _require_identity(cfg: AppConfig, work: Path) -> None:
+    from zettel.index import embedding_identity_conflict
 
     found: list[tuple[str, str, int]] = []
     db_path = work / STATE_MEMBER
@@ -301,11 +300,7 @@ def _require_identity(cfg: AppConfig, package: Path, work: Path) -> None:
         (str(provider), str(model), int(dimensions)) for provider, model, dimensions in rows
     )
     if not found:
-        provider, model, dimensions = _peek_without_keeping_changes(
-            package, work, peek_stored_embedding_identity
-        )
-        if provider and model and dimensions is not None:
-            found.append((provider, model, int(dimensions)))
+        found.extend(_chroma_identities(work / "chroma" / "chroma.sqlite3"))
     conflict = embedding_identity_conflict(
         found,
         provider=cfg.embedding.provider,
@@ -316,21 +311,44 @@ def _require_identity(cfg: AppConfig, package: Path, work: Path) -> None:
         raise BootstrapError(f"Modelo de embedding diferente ({conflict}).")
 
 
-def _peek_without_keeping_changes(package: Path, work: Path, peek) -> tuple:
-    """Read Chroma's identity, then put the zip's bytes back.
+def _chroma_identities(database: Path) -> list[tuple[str, str, int]]:
+    """Provider, model and width stored on the Chroma collections.
 
-    Opening the store can write beside ``chroma.sqlite3``. The copy that gets
-    installed is the one from the package.
+    Read with a read-only SQLite connection. Opening the store through Chroma
+    keeps ``chroma.sqlite3`` locked on Windows and can rewrite the directory.
     """
+    uri = "file:" + quote(database.resolve().as_posix(), safe="/:") + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True)
     try:
-        return peek(work / "chroma")
+        try:
+            rows = connection.execute(
+                "SELECT collection_id, key, str_value, int_value FROM collection_metadata "
+                "WHERE key IN ('embedding_provider', 'embedding_model', 'embedding_dimensions')"
+            ).fetchall()
+        except sqlite3.Error:
+            return []
     finally:
-        chroma = work / "chroma"
-        if chroma.exists():
-            shutil.rmtree(chroma)
-        _extract(package, work, prefix=CHROMA_PREFIX)
-        if not (chroma / "chroma.sqlite3").is_file():
-            raise BootstrapError("Pacote sem Chroma.")
+        connection.close()
+    by_collection: dict[str, dict[str, str | int]] = {}
+    for collection_id, key, text, number in rows:
+        slot = by_collection.setdefault(str(collection_id), {})
+        if key == "embedding_dimensions" and number is not None:
+            slot[key] = int(number)
+        elif text:
+            slot[key] = str(text)
+    found: list[tuple[str, str, int]] = []
+    for slot in by_collection.values():
+        provider = slot.get("embedding_provider")
+        model = slot.get("embedding_model")
+        dimensions = slot.get("embedding_dimensions")
+        if not isinstance(provider, str) or not isinstance(model, str):
+            continue
+        if not isinstance(dimensions, int):
+            continue
+        triple = (provider, model, dimensions)
+        if triple not in found:
+            found.append(triple)
+    return found
 
 
 def _epoch_of(database: Path) -> str:

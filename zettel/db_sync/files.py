@@ -97,9 +97,15 @@ def merge_text(base: str | None, local: str | None, remote: str) -> str:
         local_meta, local_body = parse_frontmatter_strict(local)
         remote_meta, remote_body = parse_frontmatter_strict(remote)
     except MalformedFrontmatter:
-        return _join(merge_lines(_lines(base), _lines(local), _lines(remote)))
+        from zettel.vault import unwrap_sync_conflict_blocks
+
+        merged = _join(merge_lines(_lines(base), _lines(local), _lines(remote)))
+        return unwrap_sync_conflict_blocks(merged)
     meta = merge_maps(base_meta, local_meta, remote_meta)
     body = _join(merge_lines(_lines(base_body), _lines(local_body), _lines(remote_body)))
+    from zettel.vault import unwrap_sync_conflict_blocks
+
+    body = unwrap_sync_conflict_blocks(body)
     if not meta:
         return body
     return compose_note(meta, body)
