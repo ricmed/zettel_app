@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS sources (
     -- CREATE TABLE IF NOT EXISTS não altera a tabela que já existe: um banco
     -- antigo ganha a coluna em StateDB._ensure_retention_columns.
     card_body            TEXT,
+    -- SHA-256 do card_body e do lit_body. A mescla quieta compara isto com
+    -- sync_file_bases.base_sha e não carrega o texto. Banco antigo: retenção.
+    card_sha             TEXT,
+    lit_sha              TEXT,
     -- Caminho no vault da ficha e do indice. O texto viaja na coluna; o arquivo
     -- e materializado a partir daqui quando sync.carry_note_bodies esta ligado.
     card_path            TEXT,
@@ -148,6 +152,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     literature_id             TEXT,
     -- Markdown integral da LIT granular. Banco antigo: _ensure_retention_columns.
     literature_body           TEXT,
+    -- SHA-256 de literature_body. A mescla quieta não carrega o texto quando
+    -- ele bate com sync_file_bases.base_sha. Banco antigo: retenção.
+    literature_sha            TEXT,
     review_confidence         REAL,
     summary_json              TEXT,
     llm_prompt1_hash          TEXT,
@@ -575,8 +582,13 @@ RETENTION_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
         ("card_body", "TEXT"),
         ("card_path", "TEXT"),
         ("lit_path", "TEXT"),
+        ("card_sha", "TEXT"),
+        ("lit_sha", "TEXT"),
     ),
-    "chunks": (("literature_body", "TEXT"),),
+    "chunks": (
+        ("literature_body", "TEXT"),
+        ("literature_sha", "TEXT"),
+    ),
     "notes": (("file_checksum", "TEXT"),),
     "mocs": (("file_checksum", "TEXT"),),
     "sync_file_bases": (

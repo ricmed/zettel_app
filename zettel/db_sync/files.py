@@ -50,32 +50,33 @@ def materialize_files(cfg: AppConfig, db: StateDB) -> set[str]:
     written |= _materialize_whole(
         db,
         vault,
-        "SELECT chunk_id, literature_note_path, literature_body FROM chunks "
-        "WHERE literature_note_path IS NOT NULL AND literature_body IS NOT NULL",
+        "chunks",
         "chunk_id",
         "literature_note_path",
         "literature_body",
-        "UPDATE chunks SET literature_body=?, literature_note_path=? WHERE chunk_id=?",
+        "literature_sha",
+        "UPDATE chunks SET literature_body=?, literature_note_path=?, literature_sha=? "
+        "WHERE chunk_id=?",
     )
     written |= _materialize_whole(
         db,
         vault,
-        "SELECT source_id, card_path, card_body FROM sources "
-        "WHERE card_path IS NOT NULL AND card_body IS NOT NULL",
+        "sources",
         "source_id",
         "card_path",
         "card_body",
-        "UPDATE sources SET card_body=?, card_path=? WHERE source_id=?",
+        "card_sha",
+        "UPDATE sources SET card_body=?, card_path=?, card_sha=? WHERE source_id=?",
     )
     written |= _materialize_whole(
         db,
         vault,
-        "SELECT source_id, lit_path, lit_body FROM sources "
-        "WHERE lit_path IS NOT NULL AND lit_body IS NOT NULL",
+        "sources",
         "source_id",
         "lit_path",
         "lit_body",
-        "UPDATE sources SET lit_body=?, lit_path=? WHERE source_id=?",
+        "lit_sha",
+        "UPDATE sources SET lit_body=?, lit_path=?, lit_sha=? WHERE source_id=?",
     )
     written |= _materialize_assets(cfg, db)
     return written
@@ -246,8 +247,7 @@ def _materialize_split(
     db: StateDB, vault: Path, table: str, id_col: str, path_col: str
 ) -> set[str]:
     rows = db._fetchall(
-        f"SELECT {id_col}, {path_col}, body, frontmatter_json FROM {table} "
-        f"WHERE {path_col} IS NOT NULL"
+        f"SELECT {id_col}, {path_col}, file_checksum FROM {table} WHERE {path_col} IS NOT NULL"
     )
     written: set[str] = set()
     for row in rows:
@@ -255,27 +255,41 @@ def _materialize_split(
         path = path_inside_vault(vault, rel)
         if path is None:
             continue
+        if _row_is_quiet(db, path, rel, row["file_checksum"]):
+            continue
+        full = db._fetchone(
+            f"SELECT body, frontmatter_json FROM {table} WHERE {id_col}=?",
+            (row[id_col],),
+        )
+        if full is None:
+            continue
         try:
-            meta = json.loads(row["frontmatter_json"] or "{}")
+            meta = json.loads(full["frontmatter_json"] or "{}")
         except json.JSONDecodeError:
             continue
         if not isinstance(meta, dict):
             continue
-        received = compose_note(meta, row["body"] or "")
+        received = compose_note(meta, full["body"] or "")
         merged, wrote = _apply(db, path, rel, received)
         if wrote:
             written.add(rel)
-        if merged is None or merged == received:
-            continue
-        try:
-            new_meta, body = parse_frontmatter_strict(merged)
-        except MalformedFrontmatter:
+        if merged is None:
             continue
         digest = hashlib.sha256(merged.encode("utf-8")).hexdigest()
-        db.conn.execute(
-            f"UPDATE {table} SET body=?, frontmatter_json=?, file_checksum=? WHERE {id_col}=?",
-            (body, json.dumps(new_meta, ensure_ascii=False), digest, row[id_col]),
-        )
+        if merged != received:
+            try:
+                new_meta, body = parse_frontmatter_strict(merged)
+            except MalformedFrontmatter:
+                continue
+            db.conn.execute(
+                f"UPDATE {table} SET body=?, frontmatter_json=?, file_checksum=? WHERE {id_col}=?",
+                (body, json.dumps(new_meta, ensure_ascii=False), digest, row[id_col]),
+            )
+        elif row["file_checksum"] != digest:
+            db.conn.execute(
+                f"UPDATE {table} SET file_checksum=? WHERE {id_col}=?",
+                (digest, row[id_col]),
+            )
     db.conn.commit()
     return written
 
@@ -283,26 +297,74 @@ def _materialize_split(
 def _materialize_whole(
     db: StateDB,
     vault: Path,
-    query: str,
+    table: str,
     id_col: str,
     path_col: str,
     text_col: str,
+    hash_col: str,
     update_sql: str,
 ) -> set[str]:
+    rows = db._fetchall(
+        f"SELECT {id_col}, {path_col}, {hash_col} FROM {table} "
+        f"WHERE {path_col} IS NOT NULL AND {text_col} IS NOT NULL"
+    )
     written: set[str] = set()
-    for row in db._fetchall(query):
+    for row in rows:
         rel = row[path_col] or ""
         path = path_inside_vault(vault, rel)
-        if path is None or row[text_col] is None:
+        if path is None:
             continue
-        merged, wrote = _apply(db, path, rel, row[text_col])
+        if _row_is_quiet(db, path, rel, row[hash_col]):
+            continue
+        full = db._fetchone(
+            f"SELECT {text_col} AS body_text FROM {table} WHERE {id_col}=?",
+            (row[id_col],),
+        )
+        if full is None or full["body_text"] is None:
+            continue
+        received = full["body_text"]
+        merged, wrote = _apply(db, path, rel, received)
         if wrote:
             written.add(rel)
-        if merged is None or merged == row[text_col]:
+        if merged is None:
             continue
-        db.conn.execute(update_sql, (merged, vault_relative(path), row[id_col]))
+        digest = hashlib.sha256(merged.encode("utf-8")).hexdigest()
+        if merged != received:
+            db.conn.execute(update_sql, (merged, vault_relative(path), digest, row[id_col]))
+        elif row[hash_col] != digest:
+            db.conn.execute(
+                f"UPDATE {table} SET {hash_col}=? WHERE {id_col}=?",
+                (digest, row[id_col]),
+            )
     db.conn.commit()
     return written
+
+
+def stat_matches(db: StateDB, path: Path, rel: str) -> bool:
+    """True when the file's mtime and size still match the last recorded read."""
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    row = db._fetchone(
+        "SELECT mtime_ns, size FROM sync_file_bases WHERE path=?",
+        (rel,),
+    )
+    if row is None or row["mtime_ns"] is None or row["size"] is None:
+        return False
+    return row["mtime_ns"] == st.st_mtime_ns and row["size"] == st.st_size
+
+
+def _base_sha(db: StateDB, rel: str) -> str | None:
+    row = db._fetchone("SELECT base_sha FROM sync_file_bases WHERE path=?", (rel,))
+    return row["base_sha"] if row else None
+
+
+def _row_is_quiet(db: StateDB, path: Path, rel: str, checksum: str | None) -> bool:
+    """The row hash is the last merge base and the file stat has not moved."""
+    if not checksum:
+        return False
+    return checksum == _base_sha(db, rel) and stat_matches(db, path, rel)
 
 
 def unchanged_text(db: StateDB, path: Path, rel: str) -> str | None:

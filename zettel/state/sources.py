@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from zettel.hashing import sha256_hex
 from zettel.search_terms import fold
 from zettel.state.base import StateBase
 
@@ -224,14 +225,16 @@ class SourcesMixin(StateBase):
         ``lit_body`` stores the literature *index* note. ``extraction_checksum`` is
         the hash of the same text harvest stores, so a repair keeps the two in step.
         """
+        lit_sha = sha256_hex(lit_body) if lit_body is not None else None
         self.conn.execute(
             """UPDATE sources SET
                  extracted_text=COALESCE(?, extracted_text),
                  lit_body=COALESCE(?, lit_body),
+                 lit_sha=COALESCE(?, lit_sha),
                  extraction_checksum=COALESCE(?, extraction_checksum),
                  updated_at=?
                WHERE source_id=?""",
-            (extracted_text, lit_body, extraction_checksum, self._now(), source_id),
+            (extracted_text, lit_body, lit_sha, extraction_checksum, self._now(), source_id),
         )
         self.conn.commit()
 

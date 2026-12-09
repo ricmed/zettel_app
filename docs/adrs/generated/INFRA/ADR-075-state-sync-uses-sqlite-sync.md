@@ -42,6 +42,10 @@ Two instances that exchange payloads converge, and a cache delete is not resurre
 
 A push against a quiet vault does not reread each Markdown file and does not open Chroma. `sync_file_bases` keeps the file stat beside the merge base, so a later pass with the same stat only calls `stat`. Paths that the push itself wrote join the watcher baseline and do not enqueue `sync`. A web job that opened the vector index closes it before the worker takes the next job. `cloudsync_payload_encode` leaves `cloudsync_changes` in place (DELETE is rejected). `export_payload` records the offered `db_version` in the local table `zettel_sync_export` and repeats that blob until the peer sends `X-Sync-Ack-Version`. The sent cursor never moves past a version that was not in a blob. The CRDT metadata stays.
 
+## Addendum 2026-12-09 (quiet bodies)
+
+A quiet push still walked every note body out of SQLite into one list, which is what grew the hub process after the file stat skip. `materialize_files` now reads the stored hash (`file_checksum`, `literature_sha`, `card_sha`, `lit_sha`) and loads that one row only when the hash differs from `sync_file_bases.base_sha` or is still empty. `flush` decides from `mtime_ns` and `size` and does not read `base_text`. The 10 s interval is unchanged.
+
 ## References
 
 * `zettel/db_sync/`
