@@ -368,6 +368,55 @@ def test_run_all_auto_approve_records_the_unvalidated_warning(tmp_path: Path, mo
     assert AUTO_APPROVE_UNVALIDATED_WARNING in review_messages[0]
 
 
+def test_dispatch_closes_the_index_the_job_opened(tmp_path: Path, monkeypatch):
+    from zettel import index
+    from zettel.web_app import OPERATIONS
+
+    from tests.fakes import FakeVectorIndex
+
+    closed: list[bool] = []
+    opened_index = FakeVectorIndex()
+
+    def factory(**kwargs):
+        return opened_index
+
+    def record_close() -> None:
+        closed.append(True)
+
+    monkeypatch.setattr(index, "VectorIndex", factory)
+    monkeypatch.setattr(opened_index, "close", record_close)
+
+    def opened(ctx):
+        assert ctx.idx is opened_index
+        return {"opened": True}
+
+    def untouched(ctx):
+        return {"opened": False}
+
+    class Progress:
+        def emit(self, event):
+            pass
+
+    monkeypatch.setitem(OPERATIONS, "connect", opened)
+    WebWorker._dispatch(
+        AppConfig(chroma_path=tmp_path / "chroma"),
+        object(),
+        Progress(),
+        "connect",
+        {},
+    )
+    assert closed == [True]
+    monkeypatch.setitem(OPERATIONS, "garden", untouched)
+    WebWorker._dispatch(
+        AppConfig(chroma_path=tmp_path / "chroma"),
+        object(),
+        Progress(),
+        "garden",
+        {},
+    )
+    assert closed == [True]
+
+
 def test_connect_dispatch_succeeds_when_nothing_failed(tmp_path: Path, monkeypatch):
     """An empty notes list used to be the only payload, and looked like success."""
     from zettel import connector, index

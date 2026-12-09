@@ -81,11 +81,15 @@ def capture_vault_files(cfg: AppConfig, db: StateDB) -> None:
     db.conn.commit()
 
 
-def materialize_vault_files(cfg: AppConfig, db: StateDB) -> None:
-    """Write files whose blob is already local, and remove paths the peer deleted."""
+def materialize_vault_files(cfg: AppConfig, db: StateDB) -> set[str]:
+    """Write files whose blob is already local, and remove paths the peer deleted.
+
+    Returns the vault-relative paths this call wrote or removed.
+    """
     from zettel.db_sync.files import atomic_write_bytes
 
     vault = Path(cfg.vault_path)
+    written: set[str] = set()
     wanted = {
         row["path"]: row["sha256"] for row in db._fetchall("SELECT path, sha256 FROM vault_files")
     }
@@ -98,10 +102,13 @@ def materialize_vault_files(cfg: AppConfig, db: StateDB) -> None:
         if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == digest:
             continue
         atomic_write_bytes(dest, data)
+        written.add(rel)
     for path in iter_vault_files(vault):
         rel = vault_relative(path)
         if rel not in wanted and path.is_file():
             path.unlink()
+            written.add(rel)
+    return written
 
 
 def publish_blobs(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str | None:

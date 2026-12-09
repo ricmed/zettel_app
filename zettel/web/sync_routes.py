@@ -38,13 +38,32 @@ def _epoch(db) -> str:
     return ensure_sync_identity(db)[1]
 
 
+def _ack_applied(request: Request, db) -> None:
+    """Move the export cursor only through a version the peer says it applied."""
+    raw = request.headers.get("x-sync-ack-version", "").strip()
+    if not raw.isdigit():
+        return
+    from zettel.db_sync import ack_export
+
+    ack_export(db.conn, int(raw))
+
+
+def _outgoing(db) -> tuple[bytes, str | None]:
+    from zettel.db_sync import export_payload, offered_db_version
+
+    blob = export_payload(db.conn) or b""
+    if not blob:
+        return b"", None
+    return blob, str(offered_db_version(db.conn))
+
+
 @router.post("/sync/push")
 def sync_push(request: Request, payload: bytes = Body(default=b"")) -> Response:
     """Apply one replica payload and return what the hub has that the replica lacks."""
     refused = _refuse(request)
     if refused is not None:
         return refused
-    from zettel.db_sync import export_payload, import_payload, prepare
+    from zettel.db_sync import import_payload, prepare
 
     cfg = request.app.state.service.cfg
     db = request.app.state.service.db()
@@ -55,22 +74,27 @@ def sync_push(request: Request, payload: bytes = Body(default=b"")) -> Response:
         from zettel.db_sync.files import capture_files, materialize_files
 
         enforce_tombstones(db)
-        materialize_files(cfg, db)
+        written = materialize_files(cfg, db)
         capture_files(cfg, db)
         from zettel.db_sync.blobs import capture_vault_files, materialize_vault_files
 
-        materialize_vault_files(cfg, db)
+        written |= materialize_vault_files(cfg, db)
         capture_vault_files(cfg, db)
+        request.app.state.service.note_vault_writes(written)
         if request.headers.get("x-sync-applied") == "1":
             ack_tombstones(db)
-        outgoing = export_payload(db.conn) or b""
+        _ack_applied(request, db)
+        outgoing, db_version = _outgoing(db)
         epoch = _epoch(db)
     finally:
         db.close()
+    headers = {"X-Sync-Epoch": epoch, "X-Sync-Role": cfg.sync.role}
+    if db_version is not None:
+        headers["X-Sync-Db-Version"] = db_version
     return Response(
         content=outgoing,
         media_type="application/octet-stream",
-        headers={"X-Sync-Epoch": epoch, "X-Sync-Role": cfg.sync.role},
+        headers=headers,
     )
 
 
@@ -121,7 +145,7 @@ def sync_pull(request: Request) -> Response:
     refused = _refuse(request)
     if refused is not None:
         return refused
-    from zettel.db_sync import export_payload, prepare
+    from zettel.db_sync import prepare
 
     cfg = request.app.state.service.cfg
     db = request.app.state.service.db()
@@ -135,13 +159,17 @@ def sync_pull(request: Request) -> Response:
                 headers={"X-Sync-Epoch": epoch},
             )
         prepare(db.conn)
-        outgoing = export_payload(db.conn) or b""
+        _ack_applied(request, db)
+        outgoing, db_version = _outgoing(db)
     finally:
         db.close()
+    headers = {"X-Sync-Epoch": epoch, "X-Sync-Role": cfg.sync.role}
+    if db_version is not None:
+        headers["X-Sync-Db-Version"] = db_version
     return Response(
         content=outgoing,
         media_type="application/octet-stream",
-        headers={"X-Sync-Epoch": epoch, "X-Sync-Role": cfg.sync.role},
+        headers=headers,
     )
 
 

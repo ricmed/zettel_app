@@ -330,6 +330,25 @@ def test_absorb_sync_writes_keeps_external_edits_pending():
     assert "c.md" not in baseline
 
 
+def test_a_push_write_does_not_make_the_watcher_report_a_change(tmp_path: Path):
+    vault = tmp_path / "vault"
+    perm = vault / "30_Permanent"
+    perm.mkdir(parents=True)
+    note = perm / "ZTL - 01AAA - propria.md"
+    note.write_text("a\n", encoding="utf-8", newline="\n")
+    now = [0.0]
+    watcher = VaultWatcher(clock=lambda: now[0])
+    watcher.reset(vault)
+    note.write_text("a!\n", encoding="utf-8", newline="\n")
+    watcher.note_own_writes(vault, {"30_Permanent/ZTL - 01AAA - propria.md"})
+    now[0] = 10.0
+    assert not watcher.check(vault, interval=10.0, debounce=0.0)
+    other = perm / "ZTL - 01BBB - alheia.md"
+    other.write_text("b\n", encoding="utf-8", newline="\n")
+    now[0] = 20.0
+    assert watcher.check(vault, interval=10.0, debounce=0.0)
+
+
 def test_watcher_ignores_sync_write_and_still_sees_an_external_edit(tmp_path: Path):
     vault = tmp_path / "vault"
     perm = vault / "30_Permanent"

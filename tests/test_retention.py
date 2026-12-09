@@ -448,3 +448,25 @@ def test_rebuild_restores_src_card_and_does_not_overwrite_a_manual_file(cfg, db)
     src.write_text("NAO TOCAR", encoding="utf-8", newline="\n")
     run_rebuild_vault(cfg, db, force=True)
     assert src.read_text(encoding="utf-8") == "NAO TOCAR"
+
+
+def test_second_flush_does_not_read_an_unchanged_file(cfg, db, monkeypatch):
+    note = cfg.vault_path / "30_Permanent" / "nota.md"
+    note.write_text("---\ntitle: T\n---\n\nUm.\n", encoding="utf-8", newline="\n")
+    flush(cfg, db)
+    reads = {"bytes": 0, "text": 0}
+    real_bytes = Path.read_bytes
+    real_text = Path.read_text
+
+    def count_bytes(self):
+        reads["bytes"] += 1
+        return real_bytes(self)
+
+    def count_text(self, *args, **kwargs):
+        reads["text"] += 1
+        return real_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_bytes", count_bytes)
+    monkeypatch.setattr(Path, "read_text", count_text)
+    flush(cfg, db)
+    assert reads == {"bytes": 0, "text": 0}
