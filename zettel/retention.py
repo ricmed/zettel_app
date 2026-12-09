@@ -177,16 +177,32 @@ def _parse(text: str, path: Path, stats: dict[str, int]) -> tuple[dict, str] | N
 
 def _walk_split(db: StateDB, folder: Path, id_key: str, retain, stats: dict[str, int]) -> None:
     for path in _markdown(folder, nested=False):
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
             continue
         text, digest = snap
+        _remember(db, path, text)
         parsed = _parse(text, path, stats)
         if parsed is None:
             continue
         meta, body = parsed
         retain(db, path, meta, body, digest, id_key, stats)
+
+
+def _unchanged(db: StateDB, path: Path) -> bool:
+    from zettel.db_sync.files import unchanged_text
+
+    return unchanged_text(db, path, vault_relative(path)) is not None
+
+
+def _remember(db: StateDB, path: Path, text: str) -> None:
+    from zettel.db_sync.files import remember_base
+
+    remember_base(db, vault_relative(path), text, path)
 
 
 def _retain_note(
@@ -248,11 +264,15 @@ def _retain_moc(
 
 def _walk_sources(db: StateDB, folder: Path, stats: dict[str, int]) -> None:
     for path in _markdown(folder, nested=False):
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
             continue
         text, digest = snap
+        _remember(db, path, text)
         parsed = _parse(text, path, stats)
         if parsed is None:
             continue
@@ -306,6 +326,9 @@ def _walk_literature(cfg: AppConfig, db: StateDB, vault: Path, stats: dict[str, 
     seen: set[Path] = set()
     for path in _markdown(folder, nested=True):
         seen.add(path.resolve())
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
@@ -317,6 +340,7 @@ def _walk_literature(cfg: AppConfig, db: StateDB, vault: Path, stats: dict[str, 
         meta, body = parsed
         kind = _literature_kind(vault, path, meta)
         if kind == "granular":
+            _remember(db, path, text)
             _retain_granular(cfg, db, path, text, digest, meta, body, stats)
         elif kind == "index":
             indexes.append(path)
@@ -332,11 +356,15 @@ def _walk_literature(cfg: AppConfig, db: StateDB, vault: Path, stats: dict[str, 
 
 
 def _retain_index_file(db: StateDB, vault: Path, path: Path, stats: dict[str, int]) -> None:
+    if _unchanged(db, path):
+        stats["skipped"] += 1
+        return
     snap = _snapshot(path)
     if snap is None:
         stats["unmatched"] += 1
         return
     text, digest = snap
+    _remember(db, path, text)
     parsed = _parse(text, path, stats)
     if parsed is None:
         return
@@ -441,11 +469,15 @@ def _retain_index(
 
 def _walk_projects(db: StateDB, vault: Path, stats: dict[str, int]) -> None:
     for path in _markdown(vault / PROJECTS_DIR, nested=False):
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
             continue
         text, digest = snap
+        _remember(db, path, text)
         parsed = _parse(text, path, stats)
         if parsed is None:
             continue

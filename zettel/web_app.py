@@ -832,6 +832,10 @@ class WebWorker:
         finally:
             db.close()
 
+    def note_vault_writes(self, vault_path: Path, paths: set[str]) -> None:
+        """A push just wrote these files. The watcher must not treat them as edits."""
+        self._watcher.note_own_writes(vault_path, paths)
+
     def _maybe_enqueue_auto_sync(self) -> bool:
         from zettel.db_sync.replica import effective_interval_seconds
 
@@ -1041,7 +1045,22 @@ class WebWorker:
             publish_download=publish_download,
             forget_session=forget_session,
         )
-        return handler(ctx)
+        try:
+            return handler(ctx)
+        finally:
+            _close_index(ctx)
+
+
+def _close_index(ctx: JobContext) -> None:
+    """Release Chroma. Dropping the object keeps the process-wide client open."""
+    opened = ctx._idx
+    close = getattr(opened, "close", None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception:
+        logger.exception("nao fechou o indice do job %s", ctx.job_id)
 
 
 def _op_retry_chunks(ctx: JobContext) -> dict[str, Any]:
@@ -1762,6 +1781,10 @@ class WebApplication:
 
     def db(self) -> StateDB:
         return StateDB(self.cfg.state_db_path)
+
+    def note_vault_writes(self, paths: set[str]) -> None:
+        """Record files a sync push just wrote so the watcher does not enqueue sync."""
+        self.worker.note_vault_writes(self.cfg.vault_path, paths)
 
     def submit(self, operation: str, payload: dict[str, Any]) -> str | None:
         return self.worker.submit(operation, payload)

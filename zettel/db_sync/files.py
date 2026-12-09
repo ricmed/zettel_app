@@ -35,15 +35,19 @@ def capture_files(cfg: AppConfig, db: StateDB) -> None:
     _capture_assets(cfg, db)
 
 
-def materialize_files(cfg: AppConfig, db: StateDB) -> None:
-    """Write rows onto the vault. A local edit and a remote edit both survive."""
+def materialize_files(cfg: AppConfig, db: StateDB) -> set[str]:
+    """Write rows onto the vault. A local edit and a remote edit both survive.
+
+    Returns the vault-relative paths this call wrote or removed.
+    """
     if not cfg.sync.carry_note_bodies:
-        return
+        return set()
     vault = Path(cfg.vault_path)
-    _materialize_split(db, vault, "notes", "note_id", "path")
-    _materialize_split(db, vault, "mocs", "moc_id", "path")
-    _materialize_split(db, vault, "projects", "project_id", "path")
-    _materialize_whole(
+    written: set[str] = set()
+    written |= _materialize_split(db, vault, "notes", "note_id", "path")
+    written |= _materialize_split(db, vault, "mocs", "moc_id", "path")
+    written |= _materialize_split(db, vault, "projects", "project_id", "path")
+    written |= _materialize_whole(
         db,
         vault,
         "SELECT chunk_id, literature_note_path, literature_body FROM chunks "
@@ -53,7 +57,7 @@ def materialize_files(cfg: AppConfig, db: StateDB) -> None:
         "literature_body",
         "UPDATE chunks SET literature_body=?, literature_note_path=? WHERE chunk_id=?",
     )
-    _materialize_whole(
+    written |= _materialize_whole(
         db,
         vault,
         "SELECT source_id, card_path, card_body FROM sources "
@@ -63,7 +67,7 @@ def materialize_files(cfg: AppConfig, db: StateDB) -> None:
         "card_body",
         "UPDATE sources SET card_body=?, card_path=? WHERE source_id=?",
     )
-    _materialize_whole(
+    written |= _materialize_whole(
         db,
         vault,
         "SELECT source_id, lit_path, lit_body FROM sources "
@@ -73,7 +77,8 @@ def materialize_files(cfg: AppConfig, db: StateDB) -> None:
         "lit_body",
         "UPDATE sources SET lit_body=?, lit_path=? WHERE source_id=?",
     )
-    _materialize_assets(cfg, db)
+    written |= _materialize_assets(cfg, db)
+    return written
 
 
 def merge_text(base: str | None, local: str | None, remote: str) -> str:
@@ -212,9 +217,10 @@ def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
     db.conn.commit()
 
 
-def _materialize_assets(cfg: AppConfig, db: StateDB) -> None:
+def _materialize_assets(cfg: AppConfig, db: StateDB) -> set[str]:
     vault = Path(cfg.vault_path)
     kept: set[Path] = set()
+    written: set[str] = set()
     for row in db._fetchall("SELECT image_checksum, content, ext FROM asset_blobs"):
         rel = asset_relpath(row["image_checksum"], row["ext"] or ".bin")
         path = path_inside_vault(vault, rel)
@@ -225,19 +231,25 @@ def _materialize_assets(cfg: AppConfig, db: StateDB) -> None:
         if path.is_file() and path.read_bytes() == data:
             continue
         atomic_write_bytes(path, data)
+        written.add(rel)
     folder = vault / "90_Assets"
     if not folder.is_dir():
-        return
+        return written
     for path in folder.iterdir():
         if path.is_file() and _ASSET_NAME.match(path.name) and path not in kept:
             path.unlink()
+            written.add(path.relative_to(vault).as_posix())
+    return written
 
 
-def _materialize_split(db: StateDB, vault: Path, table: str, id_col: str, path_col: str) -> None:
+def _materialize_split(
+    db: StateDB, vault: Path, table: str, id_col: str, path_col: str
+) -> set[str]:
     rows = db._fetchall(
         f"SELECT {id_col}, {path_col}, body, frontmatter_json FROM {table} "
         f"WHERE {path_col} IS NOT NULL"
     )
+    written: set[str] = set()
     for row in rows:
         rel = row[path_col] or ""
         path = path_inside_vault(vault, rel)
@@ -250,7 +262,9 @@ def _materialize_split(db: StateDB, vault: Path, table: str, id_col: str, path_c
         if not isinstance(meta, dict):
             continue
         received = compose_note(meta, row["body"] or "")
-        merged = _apply(db, path, rel, received)
+        merged, wrote = _apply(db, path, rel, received)
+        if wrote:
+            written.add(rel)
         if merged is None or merged == received:
             continue
         try:
@@ -263,6 +277,7 @@ def _materialize_split(db: StateDB, vault: Path, table: str, id_col: str, path_c
             (body, json.dumps(new_meta, ensure_ascii=False), digest, row[id_col]),
         )
     db.conn.commit()
+    return written
 
 
 def _materialize_whole(
@@ -273,39 +288,93 @@ def _materialize_whole(
     path_col: str,
     text_col: str,
     update_sql: str,
-) -> None:
+) -> set[str]:
+    written: set[str] = set()
     for row in db._fetchall(query):
         rel = row[path_col] or ""
         path = path_inside_vault(vault, rel)
         if path is None or row[text_col] is None:
             continue
-        merged = _apply(db, path, rel, row[text_col])
+        merged, wrote = _apply(db, path, rel, row[text_col])
+        if wrote:
+            written.add(rel)
         if merged is None or merged == row[text_col]:
             continue
         db.conn.execute(update_sql, (merged, vault_relative(path), row[id_col]))
     db.conn.commit()
+    return written
 
 
-def _apply(db: StateDB, path: Path, rel: str, received: str) -> str | None:
+def unchanged_text(db: StateDB, path: Path, rel: str) -> str | None:
+    """The stored file text when ``mtime_ns`` and size still match. Otherwise None."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    row = db._fetchone(
+        "SELECT base_text, mtime_ns, size FROM sync_file_bases WHERE path=?",
+        (rel,),
+    )
+    if row is None or row["mtime_ns"] is None or row["size"] is None:
+        return None
+    if row["mtime_ns"] == st.st_mtime_ns and row["size"] == st.st_size:
+        return row["base_text"]
+    return None
+
+
+def remember_base(db: StateDB, rel: str, text: str, path: Path) -> None:
+    """Store the merge base and the stat that makes the next quiet pass skip the read."""
+    try:
+        st = path.stat()
+    except OSError:
+        return
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    current = db._fetchone(
+        "SELECT base_sha, mtime_ns, size FROM sync_file_bases WHERE path=?",
+        (rel,),
+    )
+    if (
+        current is not None
+        and current["base_sha"] == digest
+        and current["mtime_ns"] == st.st_mtime_ns
+        and current["size"] == st.st_size
+    ):
+        return
+    db.conn.execute(
+        """INSERT INTO sync_file_bases (path, base_text, base_sha, mtime_ns, size)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(path) DO UPDATE SET
+             base_text=excluded.base_text,
+             base_sha=excluded.base_sha,
+             mtime_ns=excluded.mtime_ns,
+             size=excluded.size""",
+        (rel, text, digest, st.st_mtime_ns, st.st_size),
+    )
+    db.conn.commit()
+
+
+def _apply(db: StateDB, path: Path, rel: str, received: str) -> tuple[str | None, bool]:
     from zettel.db_sync.cascade import path_blocked
 
     if path_blocked(db, rel):
-        return None
-    local = path.read_text(encoding="utf-8") if path.is_file() else None
-    base_row = db._fetchone("SELECT base_text FROM sync_file_bases WHERE path=?", (rel,))
-    base = base_row["base_text"] if base_row else None
+        return None, False
+    cached = unchanged_text(db, path, rel) if path.is_file() else None
+    if cached is not None:
+        local: str | None = cached
+        base: str | None = cached
+    else:
+        local = path.read_text(encoding="utf-8") if path.is_file() else None
+        base_row = db._fetchone("SELECT base_text FROM sync_file_bases WHERE path=?", (rel,))
+        base = base_row["base_text"] if base_row else None
     merged = merge_text(base, local, received)
-    if local != merged:
+    wrote = local != merged
+    if wrote:
         atomic_write_text(path, merged)
-    written = path.read_text(encoding="utf-8") if path.is_file() else merged
-    digest = hashlib.sha256(written.encode("utf-8")).hexdigest()
-    db.conn.execute(
-        """INSERT INTO sync_file_bases (path, base_text, base_sha) VALUES (?, ?, ?)
-           ON CONFLICT(path) DO UPDATE SET
-             base_text=excluded.base_text, base_sha=excluded.base_sha""",
-        (rel, written, digest),
-    )
-    return written
+        remember_base(db, rel, merged, path)
+        return merged, True
+    if cached is None and local is not None:
+        remember_base(db, rel, local, path)
+    return merged, False
 
 
 def _lines(text: str) -> list[str]:

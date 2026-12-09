@@ -252,6 +252,8 @@ The citation is derived by code, never through the LLM. `resolve_citation(source
 
 `app_meta.sync_epoch` is a ULID. `restore` and `init --reset` mint a new one. `GET /sync/bootstrap` and `zettel db-sync --from-hub` copy the hub's database, Chroma directory and vault, including `.claude/skills`, and keep that epoch. They do not call the embedding provider (ADR-072).
 
+A push with a quiet vault does not reread the Markdown files and does not open Chroma; the vector index closes at the end of the web job.
+
 `runs`, `run_usage` and `garden_reports` carry a global `run_uid` (ULID). `run_id` stays the local integer `web_job_runs` uses. `note_connections` and `review_events` store that `run_uid`. Opening an older `state.db` adds the column and backfills one ULID per existing run. The rows are not transported until sync ships a finished run.
 
 ### LLM cost pre-flight (`preflight.py`, ADR-037)

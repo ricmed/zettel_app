@@ -55,12 +55,13 @@ def sync_push(request: Request, payload: bytes = Body(default=b"")) -> Response:
         from zettel.db_sync.files import capture_files, materialize_files
 
         enforce_tombstones(db)
-        materialize_files(cfg, db)
+        written = materialize_files(cfg, db)
         capture_files(cfg, db)
         from zettel.db_sync.blobs import capture_vault_files, materialize_vault_files
 
-        materialize_vault_files(cfg, db)
+        written |= materialize_vault_files(cfg, db)
         capture_vault_files(cfg, db)
+        request.app.state.service.note_vault_writes(written)
         if request.headers.get("x-sync-applied") == "1":
             ack_tombstones(db)
         outgoing = export_payload(db.conn) or b""

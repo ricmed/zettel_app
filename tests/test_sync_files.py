@@ -75,6 +75,45 @@ def test_materialize_writes_the_merge_and_leaves_no_temp_file(tmp_path):
     db.close()
 
 
+def test_second_materialize_does_not_read_an_unchanged_file(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    rel = "30_Permanent/nota.md"
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        sync={"carry_note_bodies": True},
+    )
+    db = StateDB(cfg.state_db_path)
+    text = compose_note({"title": "T"}, "Um.\n")
+    atomic_write_text(vault / rel, text)
+    db.conn.execute(
+        """INSERT INTO notes (
+               note_id, path, title, body, frontmatter_json, origin, created_at, updated_at
+           ) VALUES ('n1', ?, 'T', ?, ?, 'manual', '2026-12-09T00:00:00+00:00',
+                     '2026-12-09T00:00:00+00:00')""",
+        (rel, "Um.\n", '{"title": "T"}'),
+    )
+    db.conn.commit()
+    materialize_files(cfg, db)
+    reads = {"bytes": 0, "text": 0}
+    real_bytes = type(vault).read_bytes
+    real_text = type(vault).read_text
+
+    def count_bytes(self):
+        reads["bytes"] += 1
+        return real_bytes(self)
+
+    def count_text(self, *args, **kwargs):
+        reads["text"] += 1
+        return real_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(vault), "read_bytes", count_bytes)
+    monkeypatch.setattr(type(vault), "read_text", count_text)
+    materialize_files(cfg, db)
+    assert reads == {"bytes": 0, "text": 0}
+    db.close()
+
+
 def test_a_carried_image_arrives_and_a_delete_removes_it(tmp_path):
     right_vault = tmp_path / "right"
     left = StateDB(tmp_path / "left.db")

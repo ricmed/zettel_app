@@ -186,6 +186,47 @@ def test_a_null_updated_at_from_the_peer_still_applies():
     receiver.close()
 
 
+def test_encode_keeps_the_change_log_and_the_next_payload_omits_it():
+    """``cloudsync_payload_encode`` does not consume ``cloudsync_changes``.
+
+    DELETE on that table is rejected. The next export starts after the
+    ``db_version`` already sent, and the rows stay for the CRDT.
+    """
+    from zettel.db_sync import export_payload, import_payload
+
+    sender = sqlite3.connect(":memory:")
+    sender.row_factory = sqlite3.Row
+    try:
+        load_cloudsync(sender)
+    except CloudSyncError as exc:
+        pytest.skip(str(exc))
+    sender.execute("CREATE TABLE notes (note_id TEXT PRIMARY KEY, body TEXT NOT NULL DEFAULT '')")
+    prepare(sender)
+    sender.execute("INSERT INTO notes (note_id, body) VALUES ('n1', 'a')")
+    sender.commit()
+    first = export_payload(sender)
+    assert first
+    assert sender.execute("SELECT COUNT(*) FROM cloudsync_changes").fetchone()[0] > 0
+    assert export_payload(sender) is None
+    sender.execute("INSERT INTO notes (note_id, body) VALUES ('n2', 'b')")
+    sender.commit()
+    second = export_payload(sender)
+    assert second
+    assert second != first
+    receiver = sqlite3.connect(":memory:")
+    receiver.execute("CREATE TABLE notes (note_id TEXT PRIMARY KEY, body TEXT NOT NULL DEFAULT '')")
+    prepare(receiver)
+    import_payload(receiver, first)
+    import_payload(receiver, second)
+    bodies = {
+        row[0]: row[1]
+        for row in receiver.execute("SELECT note_id, body FROM notes ORDER BY note_id")
+    }
+    assert bodies == {"n1": "a", "n2": "b"}
+    sender.close()
+    receiver.close()
+
+
 def test_a_real_state_db_ships_an_llm_cache_delete(tmp_path):
     origin = StateDB(tmp_path / "a.db")
     other = StateDB(tmp_path / "b.db")

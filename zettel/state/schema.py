@@ -256,7 +256,10 @@ CREATE TABLE IF NOT EXISTS asset_blobs (
 CREATE TABLE IF NOT EXISTS sync_file_bases (
     path      TEXT PRIMARY KEY,
     base_text TEXT NOT NULL,
-    base_sha  TEXT NOT NULL
+    base_sha  TEXT NOT NULL,
+    -- Stat da última leitura. Um push com o mesmo par não relê o arquivo.
+    mtime_ns  INTEGER,
+    size      INTEGER
 );
 
 -- Resto do vault por hash. O byte fica em cache_path/sync-blobs, nao nesta tabela.
@@ -576,6 +579,10 @@ RETENTION_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
     "chunks": (("literature_body", "TEXT"),),
     "notes": (("file_checksum", "TEXT"),),
     "mocs": (("file_checksum", "TEXT"),),
+    "sync_file_bases": (
+        ("mtime_ns", "INTEGER"),
+        ("size", "INTEGER"),
+    ),
 }
 
 # Added to an existing ``sources`` table on open. Declarations match SCHEMA_SQL.

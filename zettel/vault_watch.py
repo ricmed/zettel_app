@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import stat
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -88,6 +89,7 @@ class VaultWatcher:
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
+        self._lock = threading.Lock()
         self._baseline: dict[str, _Stat] | None = None
         self._pending: dict[str, _Stat] | None = None
         self._changed_at: float | None = None
@@ -108,23 +110,51 @@ class VaultWatcher:
         moved on from the baseline stat keeps its old hash when the hashed stat
         is the baseline, so a later check can tell a touch from an edit.
         """
-        self._baseline = dict(baseline) if baseline is not None else snapshot_vault(vault_path)
-        self._pending = None
-        self._changed_at = None
-        self._last_check = self._clock()
-        self._align_hashes(vault_path)
+        with self._lock:
+            self._baseline = dict(baseline) if baseline is not None else snapshot_vault(vault_path)
+            self._pending = None
+            self._changed_at = None
+            self._last_check = self._clock()
+            self._align_hashes(vault_path)
+
+    def note_own_writes(self, vault_path: Path, paths: set[str]) -> None:
+        """Files this process just wrote are the new baseline, not an external edit."""
+        with self._lock:
+            if self._baseline is None:
+                return
+            root = Path(vault_path)
+            for rel in paths:
+                path = root / rel
+                try:
+                    file_stat = path.stat()
+                except OSError:
+                    self._baseline.pop(rel, None)
+                    continue
+                if not stat.S_ISREG(file_stat.st_mode):
+                    self._baseline.pop(rel, None)
+                    continue
+                self._baseline[rel] = (file_stat.st_mtime_ns, file_stat.st_size)
 
     def mark_enqueued(self) -> None:
         """Push the debounce timer forward after enqueueing a sync job."""
-        self._changed_at = self._clock()
+        with self._lock:
+            self._changed_at = self._clock()
 
     def check(self, vault_path: Path, *, interval: float, debounce: float) -> bool:
         """Return True when the vault content changed and stayed quiet for ``debounce``."""
         if interval <= 0:
             return False
+        with self._lock:
+            return self._check_locked(vault_path, interval=interval, debounce=debounce)
+
+    def _check_locked(self, vault_path: Path, *, interval: float, debounce: float) -> bool:
         now = self._clock()
         if self._baseline is None:
-            self.reset(vault_path)
+            self._baseline = snapshot_vault(vault_path)
+            self._pending = None
+            self._changed_at = None
+            self._last_check = now
+            self._align_hashes(vault_path)
             return False
         debounce_due = self._changed_at is not None and (now - self._changed_at) >= debounce
         if (

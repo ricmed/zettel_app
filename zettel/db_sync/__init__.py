@@ -18,13 +18,6 @@ from zettel.db_sync.tables import SKIP_SCHEMA_CHECKS, SYNC_TABLES
 
 _NOT_NULL = re.compile(r"NOT NULL constraint failed: (\w+)\.(created_at|updated_at)")
 
-_ENCODE = """
-SELECT cloudsync_payload_encode(
-    tbl, pk, col_name, col_value, col_version, db_version, site_id, cl, seq
-)
-FROM cloudsync_changes
-"""
-
 
 def prepare(conn: sqlite3.Connection) -> str:
     """Load the extension and init every synced table that exists. Returns the version."""
@@ -38,11 +31,49 @@ def prepare(conn: sqlite3.Connection) -> str:
     return version
 
 
+_ENCODE_SINCE = """
+SELECT cloudsync_payload_encode(
+    tbl, pk, col_name, col_value, col_version, db_version, site_id, cl, seq
+)
+FROM cloudsync_changes
+WHERE db_version > ? AND db_version <= ?
+"""
+
+_EXPORT_CURSOR = """
+CREATE TABLE IF NOT EXISTS zettel_sync_export (
+    key TEXT PRIMARY KEY,
+    db_version INTEGER NOT NULL
+)
+"""
+
+
 def export_payload(conn: sqlite3.Connection) -> bytes | None:
-    """Every local change as one blob. Empty when this connection has none."""
-    row = conn.execute(_ENCODE).fetchone()
+    """Local changes the peer has not been sent yet, as one blob.
+
+    ``cloudsync_payload_encode`` reads ``cloudsync_changes`` and leaves every
+    row there. DELETE on that table is rejected, and the CRDT metadata has to
+    stay. A local cursor (not a synced table) is the high ``db_version``
+    already encoded, so the next blob does not repeat note bodies and vectors.
+    """
+    conn.execute(_EXPORT_CURSOR)
+    stored = conn.execute("SELECT db_version FROM zettel_sync_export WHERE key='sent'").fetchone()
+    sent = int(stored[0]) if stored else 0
+    ceiling = int(
+        conn.execute("SELECT IFNULL(MAX(db_version), 0) FROM cloudsync_changes").fetchone()[0]
+    )
+    if ceiling <= sent:
+        return None
+    row = conn.execute(_ENCODE_SINCE, (sent, ceiling)).fetchone()
     blob = row[0] if row else None
-    return blob or None
+    if not blob:
+        return None
+    conn.execute(
+        """INSERT INTO zettel_sync_export (key, db_version) VALUES ('sent', ?)
+           ON CONFLICT(key) DO UPDATE SET db_version=excluded.db_version""",
+        (ceiling,),
+    )
+    conn.commit()
+    return blob
 
 
 def import_payload(conn: sqlite3.Connection, payload: bytes | None) -> None:

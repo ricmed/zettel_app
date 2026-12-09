@@ -38,6 +38,10 @@ Two instances that exchange payloads converge, and a cache delete is not resurre
 
 `POST /sync/lease` (#495) reserves ids for `extract`, `connect`, `garden` and `summarize` on the hub for `sync.lease_seconds` (30 minutes, renewed by the same holder). `sync_leases` is local and is not in `SYNC_TABLES`. A replica whose hub does not answer runs the phase without a lease; that is the case the analysis already accepted for a local model or a hub outage. Two connects that both reach the hub do not both receive the same concept id, so they do not write two permanent notes for it. The phase releases its rows when it finishes. Garden also reserves a phase sentinel so two gardens do not both rewrite the MOCs.
 
+## Addendum 2026-12-09
+
+A push against a quiet vault does not reread each Markdown file and does not open Chroma. `sync_file_bases` keeps the file stat beside the merge base, so a later pass with the same stat only calls `stat`. Paths that the push itself wrote join the watcher baseline and do not enqueue `sync`. A web job that opened the vector index closes it before the worker takes the next job. `cloudsync_payload_encode` leaves `cloudsync_changes` in place (DELETE is rejected). `export_payload` stores the highest `db_version` it encoded in the local table `zettel_sync_export` and the next blob starts after that version. The CRDT metadata stays.
+
 ## References
 
 * `zettel/db_sync/`
