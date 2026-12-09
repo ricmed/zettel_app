@@ -40,7 +40,7 @@ Two instances that exchange payloads converge, and a cache delete is not resurre
 
 ## Addendum 2026-12-09
 
-A push against a quiet vault does not reread each Markdown file and does not open Chroma. `sync_file_bases` keeps the file stat beside the merge base, so a later pass with the same stat only calls `stat`. Paths that the push itself wrote join the watcher baseline and do not enqueue `sync`. A web job that opened the vector index closes it before the worker takes the next job. `cloudsync_payload_encode` leaves `cloudsync_changes` in place (DELETE is rejected). `export_payload` stores the highest `db_version` it encoded in the local table `zettel_sync_export` and the next blob starts after that version. The CRDT metadata stays.
+A push against a quiet vault does not reread each Markdown file and does not open Chroma. `sync_file_bases` keeps the file stat beside the merge base, so a later pass with the same stat only calls `stat`. Paths that the push itself wrote join the watcher baseline and do not enqueue `sync`. A web job that opened the vector index closes it before the worker takes the next job. `cloudsync_payload_encode` leaves `cloudsync_changes` in place (DELETE is rejected). `export_payload` records the offered `db_version` in the local table `zettel_sync_export` and repeats that blob until the peer sends `X-Sync-Ack-Version`. The sent cursor never moves past a version that was not in a blob. The CRDT metadata stays.
 
 ## References
 

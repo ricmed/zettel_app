@@ -47,17 +47,51 @@ CREATE TABLE IF NOT EXISTS zettel_sync_export (
 """
 
 
+def _cursor(conn: sqlite3.Connection, key: str) -> int:
+    conn.execute(_EXPORT_CURSOR)
+    row = conn.execute(
+        "SELECT db_version FROM zettel_sync_export WHERE key=?",
+        (key,),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def _set_cursor(conn: sqlite3.Connection, key: str, version: int) -> None:
+    conn.execute(
+        """INSERT INTO zettel_sync_export (key, db_version) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET db_version=excluded.db_version""",
+        (key, version),
+    )
+    conn.commit()
+
+
+def offered_db_version(conn: sqlite3.Connection) -> int:
+    """Highest ``db_version`` included in the last blob this connection encoded."""
+    return _cursor(conn, "offered")
+
+
+def ack_export(conn: sqlite3.Connection, version: int) -> None:
+    """The peer applied changes through ``version``. Later blobs start after it.
+
+    A version above what this connection offered is ignored, so a stale ack
+    cannot skip changes that were never in a blob.
+    """
+    offered = _cursor(conn, "offered")
+    sent = _cursor(conn, "sent")
+    if version <= sent or version > offered:
+        return
+    _set_cursor(conn, "sent", version)
+
+
 def export_payload(conn: sqlite3.Connection) -> bytes | None:
-    """Local changes the peer has not been sent yet, as one blob.
+    """Local changes the peer has not acknowledged, as one blob.
 
     ``cloudsync_payload_encode`` reads ``cloudsync_changes`` and leaves every
     row there. DELETE on that table is rejected, and the CRDT metadata has to
-    stay. A local cursor (not a synced table) is the high ``db_version``
-    already encoded, so the next blob does not repeat note bodies and vectors.
+    stay. The sent cursor moves only in ``ack_export``, after the peer has
+    applied the blob. Until then the same changes are encoded again.
     """
-    conn.execute(_EXPORT_CURSOR)
-    stored = conn.execute("SELECT db_version FROM zettel_sync_export WHERE key='sent'").fetchone()
-    sent = int(stored[0]) if stored else 0
+    sent = _cursor(conn, "sent")
     ceiling = int(
         conn.execute("SELECT IFNULL(MAX(db_version), 0) FROM cloudsync_changes").fetchone()[0]
     )
@@ -67,12 +101,7 @@ def export_payload(conn: sqlite3.Connection) -> bytes | None:
     blob = row[0] if row else None
     if not blob:
         return None
-    conn.execute(
-        """INSERT INTO zettel_sync_export (key, db_version) VALUES ('sent', ?)
-           ON CONFLICT(key) DO UPDATE SET db_version=excluded.db_version""",
-        (ceiling,),
-    )
-    conn.commit()
+    _set_cursor(conn, "offered", ceiling)
     return blob
 
 
@@ -116,8 +145,14 @@ def converge(left: sqlite3.Connection, right: sqlite3.Connection, *, rounds: int
     """
     for _ in range(rounds):
         from_left = export_payload(left)
+        left_version = offered_db_version(left)
         from_right = export_payload(right)
+        right_version = offered_db_version(right)
         if from_left is None and from_right is None:
             return
         import_payload(right, from_left)
         import_payload(left, from_right)
+        if from_left:
+            ack_export(left, left_version)
+        if from_right:
+            ack_export(right, right_version)

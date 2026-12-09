@@ -104,6 +104,40 @@ def test_hub_push_and_pull_use_the_sync_token(tmp_path, monkeypatch):
         assert same.status_code == 200
 
 
+def test_pull_repeats_the_blob_until_the_version_is_acked(tmp_path, monkeypatch):
+    from zettel.db_sync import prepare
+    from zettel.state import StateDB
+
+    config = write_web_config(tmp_path)
+    config.write_text(
+        config.read_text(encoding="utf-8") + "\nsync:\n  role: hub\n  upstream_url: ''\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SESSION_SECRET", SECRET)
+    monkeypatch.setenv("ZETTEL_SYNC_TOKEN", "segredo-sync")
+    monkeypatch.delenv("ZETTEL_SYNC_ROLE", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_UPSTREAM_URL", raising=False)
+    monkeypatch.delenv("ZETTEL_SYNC_CARRY_NOTE_BODIES", raising=False)
+    db = StateDB(tmp_path / "state.db")
+    prepare(db.conn)
+    db.cache_llm_response("abc", '{"ok": true}', phase="extract", model="m")
+    db.close()
+    with TestClient(create_app(config)) as client:
+        headers = {"Authorization": "Bearer segredo-sync"}
+        first = client.get("/sync/pull", headers=headers)
+        assert first.status_code == 200
+        assert first.content
+        version = first.headers["x-sync-db-version"]
+        again = client.get("/sync/pull", headers=headers)
+        assert again.content == first.content
+        acked = client.get(
+            "/sync/pull",
+            headers={**headers, "X-Sync-Ack-Version": version},
+        )
+        assert acked.status_code == 200
+        assert acked.content == b""
+
+
 def test_autonomous_does_not_serve_sync(tmp_path, monkeypatch):
     config = write_web_config(tmp_path)
     monkeypatch.setenv("SESSION_SECRET", SECRET)
