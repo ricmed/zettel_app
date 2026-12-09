@@ -7,8 +7,28 @@ import hashlib
 from zettel.config import AppConfig
 from zettel.db_sync import converge, prepare
 from zettel.db_sync.files import atomic_write_text, materialize_files, merge_text
+from zettel.hashing import sha256_hex
 from zettel.state import StateDB
 from zettel.vault import compose_note
+
+
+def _selects_note_text(sql: str) -> bool:
+    folded = " ".join(sql.split())
+    if not folded.upper().startswith("SELECT"):
+        return False
+    head = folded.split(" FROM ", 1)[0]
+    return any(
+        token in head
+        for token in (
+            " body",
+            "body,",
+            "literature_body",
+            "card_body",
+            "lit_body",
+            "base_text",
+            "frontmatter_json",
+        )
+    )
 
 
 def test_edits_in_different_paragraphs_both_survive():
@@ -109,8 +129,61 @@ def test_second_materialize_does_not_read_an_unchanged_file(tmp_path, monkeypatc
 
     monkeypatch.setattr(type(vault), "read_bytes", count_bytes)
     monkeypatch.setattr(type(vault), "read_text", count_text)
+    seen: list[str] = []
+    db.conn.set_trace_callback(seen.append)
     materialize_files(cfg, db)
+    db.conn.set_trace_callback(None)
     assert reads == {"bytes": 0, "text": 0}
+    assert not any(_selects_note_text(sql) for sql in seen)
+    db.close()
+
+
+def test_a_changed_row_hash_merges_without_a_file_edit(tmp_path):
+    vault = tmp_path / "vault"
+    rel = "30_Permanent/nota.md"
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        sync={"carry_note_bodies": True},
+    )
+    db = StateDB(cfg.state_db_path)
+    original = compose_note({"title": "T"}, "Um.\n")
+    remote = compose_note({"title": "T"}, "Dois.\n")
+    atomic_write_text(vault / rel, original)
+    db.conn.execute(
+        """INSERT INTO notes (
+               note_id, path, title, body, frontmatter_json, origin, created_at, updated_at
+           ) VALUES ('n1', ?, 'T', ?, ?, 'manual', '2026-12-09T00:00:00+00:00',
+                     '2026-12-09T00:00:00+00:00')""",
+        (rel, "Um.\n", '{"title": "T"}'),
+    )
+    db.conn.commit()
+    materialize_files(cfg, db)
+    db.conn.execute(
+        "UPDATE notes SET body=?, file_checksum=? WHERE note_id='n1'",
+        ("Dois.\n", sha256_hex(remote)),
+    )
+    db.conn.commit()
+    materialize_files(cfg, db)
+    assert "Dois." in (vault / rel).read_text(encoding="utf-8")
+    db.close()
+
+
+def test_update_source_texts_stores_lit_sha(tmp_path):
+    db = StateDB(tmp_path / "state.db")
+    db.conn.execute(
+        """INSERT INTO sources (
+               source_id, citekey, title, authors, file_checksum, origin_path, origin_type,
+               created_at, updated_at
+           ) VALUES ('@A2024', 'A2024', 'T', '[]', 'x', 'a.md', 'md',
+                     '2026-12-09T00:00:00+00:00', '2026-12-09T00:00:00+00:00')"""
+    )
+    db.conn.commit()
+    text = "---\ntitle: T\n---\n\nIndice.\n"
+    db.update_source_texts("@A2024", lit_body=text)
+    row = db.get_source("@A2024")
+    assert row["lit_sha"] == sha256_hex(text)
+    assert row["lit_body"] == text
     db.close()
 
 

@@ -194,9 +194,9 @@ def _walk_split(db: StateDB, folder: Path, id_key: str, retain, stats: dict[str,
 
 
 def _unchanged(db: StateDB, path: Path) -> bool:
-    from zettel.db_sync.files import unchanged_text
+    from zettel.db_sync.files import stat_matches
 
-    return unchanged_text(db, path, vault_relative(path)) is not None
+    return stat_matches(db, path, vault_relative(path))
 
 
 def _remember(db: StateDB, path: Path, text: str) -> None:
@@ -290,8 +290,9 @@ def _walk_sources(db: StateDB, folder: Path, stats: dict[str, int]) -> None:
             stats["skipped"] += 1
             continue
         db.conn.execute(
-            "UPDATE sources SET card_body=?, card_path=?, updated_at=? WHERE source_id=?",
-            (text, vault_relative(path), db._now(), source_id),
+            "UPDATE sources SET card_body=?, card_path=?, card_sha=?, updated_at=? "
+            "WHERE source_id=?",
+            (text, vault_relative(path), sha256_hex(text), db._now(), source_id),
         )
         db.conn.commit()
         stats["sources"] += 1
@@ -440,8 +441,9 @@ def _retain_granular(
         stats["skipped"] += 1
         return
     db.conn.execute(
-        "UPDATE chunks SET literature_body=?, literature_note_path=? WHERE chunk_id=?",
-        (text, vault_relative(path), chunk["chunk_id"]),
+        "UPDATE chunks SET literature_body=?, literature_note_path=?, literature_sha=? "
+        "WHERE chunk_id=?",
+        (text, vault_relative(path), sha256_hex(text), chunk["chunk_id"]),
     )
     db.conn.commit()
     stats["literature"] += 1
@@ -460,8 +462,8 @@ def _retain_index(
         stats["skipped"] += 1
         return
     db.conn.execute(
-        "UPDATE sources SET lit_body=?, lit_path=?, updated_at=? WHERE source_id=?",
-        (text, vault_relative(path), db._now(), source_id),
+        "UPDATE sources SET lit_body=?, lit_path=?, lit_sha=?, updated_at=? WHERE source_id=?",
+        (text, vault_relative(path), sha256_hex(text), db._now(), source_id),
     )
     db.conn.commit()
     stats["literature_index"] += 1

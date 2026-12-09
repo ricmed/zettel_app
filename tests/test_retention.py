@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 from zettel.config import AppConfig
+from zettel.hashing import sha256_hex
 from zettel.project_file import render_body
 from zettel.projects import create_project, load_project
 from zettel.rebuild import run_rebuild_vault
@@ -50,6 +51,25 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
     return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
+def _selects_note_text(sql: str) -> bool:
+    folded = " ".join(sql.split())
+    if not folded.upper().startswith("SELECT"):
+        return False
+    head = folded.split(" FROM ", 1)[0]
+    return any(
+        token in head
+        for token in (
+            " body",
+            "body,",
+            "literature_body",
+            "card_body",
+            "lit_body",
+            "base_text",
+            "frontmatter_json",
+        )
+    )
+
+
 def _old_schema() -> str:
     """SCHEMA_SQL as a database from before the retention columns and projects table."""
     sql = re.sub(
@@ -62,7 +82,9 @@ def _old_schema() -> str:
     kept: list[str] = []
     for line in sql.splitlines(keepends=True):
         stripped = line.strip()
-        if stripped.startswith(("card_body", "literature_body")):
+        if stripped.startswith(
+            ("card_body", "card_sha", "lit_sha", "literature_body", "literature_sha")
+        ):
             continue
         if stripped.startswith("file_checksum") and "NOT NULL" not in stripped:
             continue
@@ -76,7 +98,10 @@ def test_existing_database_gains_retention_columns_without_reset(tmp_path: Path)
     conn = sqlite3.connect(path)
     conn.executescript(sql)
     assert "card_body" not in _columns(conn, "sources")
+    assert "card_sha" not in _columns(conn, "sources")
+    assert "lit_sha" not in _columns(conn, "sources")
     assert "literature_body" not in _columns(conn, "chunks")
+    assert "literature_sha" not in _columns(conn, "chunks")
     assert "file_checksum" not in _columns(conn, "notes")
     assert "file_checksum" not in _columns(conn, "mocs")
     assert "projects" not in _tables(conn)
@@ -85,7 +110,10 @@ def test_existing_database_gains_retention_columns_without_reset(tmp_path: Path)
     database = StateDB(path)
     try:
         assert "card_body" in _columns(database.conn, "sources")
+        assert "card_sha" in _columns(database.conn, "sources")
+        assert "lit_sha" in _columns(database.conn, "sources")
         assert "literature_body" in _columns(database.conn, "chunks")
+        assert "literature_sha" in _columns(database.conn, "chunks")
         assert "file_checksum" in _columns(database.conn, "notes")
         assert "file_checksum" in _columns(database.conn, "mocs")
         assert "projects" in _tables(database.conn)
@@ -133,11 +161,17 @@ def test_sync_flush_stores_full_manual_lit_and_src_resumo(cfg, db):
     chunk = db.get_chunk(chunk_id)
     assert "type: literature" in chunk["literature_body"]
     assert "Frase exclusiva do arquivo." in chunk["literature_body"]
+    assert chunk["literature_sha"] == sha256_hex(chunk["literature_body"])
+    assert db.get_source(source_id)["card_sha"] == sha256_hex(card)
     assert chunk["status"] == "persisted"
     assert stats["retention"]["sources"] >= 1
     assert stats["retention"]["literature"] >= 1
 
+    seen: list[str] = []
+    db.conn.set_trace_callback(seen.append)
     again = flush(cfg, db)
+    db.conn.set_trace_callback(None)
+    assert not any(_selects_note_text(sql) for sql in seen)
     assert again["literature"] == 0
     assert again["sources"] == 0
     assert again["skipped"] >= 2
