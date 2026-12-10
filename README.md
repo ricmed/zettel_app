@@ -52,7 +52,7 @@ MOCs (portas de entrada) por categoria da taxonomia + clusterização
 | [Notas geradas](docs/notas.md)                  | Formato de SRC, índice LIT, LIT granular e ZTL; tipos documentais ABNT                   |
 | [Recuperação](docs/recuperacao.md)              | Busca híbrida (vetor + BM25 + RRF), GraphRAG, piso de relevância, `ask` e `article`      |
 | [Notas manuais](docs/notas-manuais.md)          | `new-note`, templates do Obsidian, `sync-manual` offline, `suggest-links`, adoção de LIT e de imagens, caminho LIT → ZTL |
-| [Sincronização do vault](docs/sincronizacao.md) | Syncthing entre VPS, Windows e Linux, `.stignore`, auto-sync na web e conflitos          |
+| [Sincronização](docs/sincronizacao.md)           | Hub na VPS, réplica no PC, `zettel db-sync --from-hub`                                  |
 | [Interface web](docs/interface-web.md)          | Subir a UI, páginas, fila de jobs, o que é exclusivo da CLI                              |
 | [Operação](docs/operacao.md)                    | Retenção, `reindex`/`rebuild`/`rechunk`, dumps, purga, remoção de fonte, backup          |
 | [Solução de problemas](docs/troubleshooting.md) | Sintomas comuns e como sair deles                                                        |
@@ -112,7 +112,8 @@ Os exemplos abaixo usam `python -m zettel ...`; prefixe com `uv run --no-sync` s
 | `zettel article "..."`            | Artigo longo a partir do vault, com outline interativo                       |
 | `zettel skill`                    | Exporta um recorte aprovado do vault como Agent Skill plana                  |
 | `zettel new-note`                 | Scaffold de nota manual (`ztl`/`src`/`lit`/`moc`)                            |
-| `zettel sync-manual`              | Adota notas escritas à mão e, no fim, retém o Markdown inteiro (não só o texto do embedding) para um `rebuild` ou `init` recriar arquivo que sumiu; `--prune` remove as apagadas |
+| `zettel sync-manual`              | Adota notas escritas à mão e retém o Markdown. Apagar o arquivo remove a linha; `--undelete` a devolve dentro de 24 h |
+| `zettel db-sync --from-hub`       | Na réplica, baixa o banco, o Chroma e o vault do hub e instala sem reembutir            |
 | `zettel obsidian-templates`       | Gera `99_Templates/` a partir dos scaffolds do `new-note`; `--force` regrava |
 | `zettel obsidian-setup`           | Templates, plugin Templater e `.obsidian/` num vault existente |
 | `zettel suggest-links`            | Sugere conexões (incl. analogias distantes) sem reescrever a ZTL             |
@@ -194,7 +195,7 @@ uvicorn zettel.web:app --host 0.0.0.0 --port 5000
 
 - App FastAPI server-rendered (Jinja2), sem Node nem bundler — não há subcomando `zettel web`.
 - Login por `SESSION_SECRET` (variável de ambiente, não vai no `config.yaml`), com tentativas limitadas; cookie assinado por uma chave aleatória (nada derivado do segredo sai do servidor), revogado no "Sair", e CSRF em todo POST.
-- Instância única com fila de jobs no SQLite: **um** trabalho mutante por vez; operações destrutivas continuam só na CLI. Com `web.auto_sync_interval_seconds > 0`, o worker também detecta edições externas no `vault/` (ex.: via Syncthing) e dispara `sync` automático após o debounce ([docs/sincronizacao.md](docs/sincronizacao.md)).
+- Instância única com fila de jobs no SQLite: **um** trabalho mutante por vez; operações destrutivas continuam só na CLI. Com `web.auto_sync_interval_seconds > 0`, o worker detecta edições no `vault/` e dispara `sync` automático após o debounce. A réplica puxa o hub em `sync.interval_seconds` (`60` s após cada ciclo por padrão; `null` acompanha o intervalo do watcher, [docs/sincronizacao.md](docs/sincronizacao.md)).
 - **Acervo** (`/studio`): perguntar, catálogo, resumir, artigo (com pausa para revisar contexto e outline) e exportar skill. O catálogo responde na página; os outros entram na fila.
 - **Mesas** (`/projetos`): escrever a partir das ZTLs. Veja a seção a seguir.
 - **Estante** (`/books`): seus livros, leituras, notas e painel. Veja [A Estante](#a-estante).
@@ -269,6 +270,7 @@ A **fonte operacional** é `[config/config.yaml](config/config.yaml)` — é o a
 | `decision.*`                                                                             | Camada de decisão tipada (TypeSafe Jev) em modo shadow: grava o veredito ao lado de dedupe, categoria do cluster, juiz do artigo e aresta `corroborates`, sem agir (ADR-055) |
 | `library.*`                                                                              | Estante: caminho do vocabulário (`config/library.yaml`: gêneros, critérios, perfis de avaliação), tipos de documento que viram livro no harvest, status inicial, letras do código e pesquisa de livros e capas (Google Books, Open Library) |
 | `web.*`                                                                                  | Interface web: retenção de jobs, TTL de artigo pausado, allowlist/interruptores do `/mcp` e varredura de auto-sync do `vault/` (`auto_sync_interval_seconds`, `auto_sync_debounce_seconds`) |
+| `sync.*`                                                                                 | Sincronização entre instâncias: papel (`hub`/`replica`/`autonomous`), `upstream_url`, intervalo de replicação (`60` s por padrão), leases, envio de notas/imagens (`carry_note_bodies`) e prazo de undelete |
 | `language`, `log_level`, `device`                                                        | Idioma do conteúdo gerado, logging e dispositivo (CPU/CUDA)                                                                          |
 
 

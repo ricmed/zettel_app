@@ -82,6 +82,31 @@ def flush(cfg: AppConfig, db: StateDB) -> dict[str, int]:
     return stats
 
 
+_VAULT_TOPS = frozenset(
+    {
+        "00_Inbox",
+        "10_Sources",
+        "20_Literature",
+        "30_Permanent",
+        "40_MOCs",
+        "50_Projetos",
+        "90_Assets",
+        "99_Templates",
+        ".obsidian",
+        ".claude",
+    }
+)
+
+
+def vault_relative(path: Path) -> str:
+    """Path from the vault top folder, with ``/`` separators."""
+    parts = path.parts
+    for index, part in enumerate(parts):
+        if part in _VAULT_TOPS:
+            return "/".join(parts[index:])
+    return path.name
+
+
 def path_inside_vault(vault: Path, stored: str) -> Path | None:
     """Absolute path of ``stored`` when it stays inside ``vault``.
 
@@ -152,16 +177,32 @@ def _parse(text: str, path: Path, stats: dict[str, int]) -> tuple[dict, str] | N
 
 def _walk_split(db: StateDB, folder: Path, id_key: str, retain, stats: dict[str, int]) -> None:
     for path in _markdown(folder, nested=False):
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
             continue
         text, digest = snap
+        _remember(db, path, text)
         parsed = _parse(text, path, stats)
         if parsed is None:
             continue
         meta, body = parsed
         retain(db, path, meta, body, digest, id_key, stats)
+
+
+def _unchanged(db: StateDB, path: Path) -> bool:
+    from zettel.db_sync.files import stat_matches
+
+    return stat_matches(db, path, vault_relative(path))
+
+
+def _remember(db: StateDB, path: Path, text: str) -> None:
+    from zettel.db_sync.files import remember_base
+
+    remember_base(db, vault_relative(path), text, path)
 
 
 def _retain_note(
@@ -184,9 +225,9 @@ def _retain_note(
         return
     db.conn.execute(
         """UPDATE notes
-              SET body=?, frontmatter_json=?, file_checksum=?, updated_at=?
+              SET body=?, frontmatter_json=?, file_checksum=?, path=?, updated_at=?
             WHERE note_id=?""",
-        (body, frontmatter_json(meta), digest, db._now(), note_id),
+        (body, frontmatter_json(meta), digest, vault_relative(path), db._now(), note_id),
     )
     db._fts_index_note(note_id)
     db.conn.commit()
@@ -213,9 +254,9 @@ def _retain_moc(
         return
     db.conn.execute(
         """UPDATE mocs
-              SET body=?, frontmatter_json=?, file_checksum=?, updated_at=?
+              SET body=?, frontmatter_json=?, file_checksum=?, path=?, updated_at=?
             WHERE moc_id=?""",
-        (body, frontmatter_json(meta), digest, db._now(), moc_id),
+        (body, frontmatter_json(meta), digest, vault_relative(path), db._now(), moc_id),
     )
     db.conn.commit()
     stats["mocs"] += 1
@@ -223,11 +264,15 @@ def _retain_moc(
 
 def _walk_sources(db: StateDB, folder: Path, stats: dict[str, int]) -> None:
     for path in _markdown(folder, nested=False):
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
             continue
         text, digest = snap
+        _remember(db, path, text)
         parsed = _parse(text, path, stats)
         if parsed is None:
             continue
@@ -245,8 +290,9 @@ def _walk_sources(db: StateDB, folder: Path, stats: dict[str, int]) -> None:
             stats["skipped"] += 1
             continue
         db.conn.execute(
-            "UPDATE sources SET card_body=?, updated_at=? WHERE source_id=?",
-            (text, db._now(), source_id),
+            "UPDATE sources SET card_body=?, card_path=?, card_sha=?, updated_at=? "
+            "WHERE source_id=?",
+            (text, vault_relative(path), sha256_hex(text), db._now(), source_id),
         )
         db.conn.commit()
         stats["sources"] += 1
@@ -281,6 +327,9 @@ def _walk_literature(cfg: AppConfig, db: StateDB, vault: Path, stats: dict[str, 
     seen: set[Path] = set()
     for path in _markdown(folder, nested=True):
         seen.add(path.resolve())
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
@@ -292,6 +341,7 @@ def _walk_literature(cfg: AppConfig, db: StateDB, vault: Path, stats: dict[str, 
         meta, body = parsed
         kind = _literature_kind(vault, path, meta)
         if kind == "granular":
+            _remember(db, path, text)
             _retain_granular(cfg, db, path, text, digest, meta, body, stats)
         elif kind == "index":
             indexes.append(path)
@@ -307,11 +357,15 @@ def _walk_literature(cfg: AppConfig, db: StateDB, vault: Path, stats: dict[str, 
 
 
 def _retain_index_file(db: StateDB, vault: Path, path: Path, stats: dict[str, int]) -> None:
+    if _unchanged(db, path):
+        stats["skipped"] += 1
+        return
     snap = _snapshot(path)
     if snap is None:
         stats["unmatched"] += 1
         return
     text, digest = snap
+    _remember(db, path, text)
     parsed = _parse(text, path, stats)
     if parsed is None:
         return
@@ -387,8 +441,9 @@ def _retain_granular(
         stats["skipped"] += 1
         return
     db.conn.execute(
-        "UPDATE chunks SET literature_body=? WHERE chunk_id=?",
-        (text, chunk["chunk_id"]),
+        "UPDATE chunks SET literature_body=?, literature_note_path=?, literature_sha=? "
+        "WHERE chunk_id=?",
+        (text, vault_relative(path), sha256_hex(text), chunk["chunk_id"]),
     )
     db.conn.commit()
     stats["literature"] += 1
@@ -407,8 +462,8 @@ def _retain_index(
         stats["skipped"] += 1
         return
     db.conn.execute(
-        "UPDATE sources SET lit_body=?, updated_at=? WHERE source_id=?",
-        (text, db._now(), source_id),
+        "UPDATE sources SET lit_body=?, lit_path=?, lit_sha=?, updated_at=? WHERE source_id=?",
+        (text, vault_relative(path), sha256_hex(text), db._now(), source_id),
     )
     db.conn.commit()
     stats["literature_index"] += 1
@@ -416,11 +471,15 @@ def _retain_index(
 
 def _walk_projects(db: StateDB, vault: Path, stats: dict[str, int]) -> None:
     for path in _markdown(vault / PROJECTS_DIR, nested=False):
+        if _unchanged(db, path):
+            stats["skipped"] += 1
+            continue
         snap = _snapshot(path)
         if snap is None:
             stats["unmatched"] += 1
             continue
         text, digest = snap
+        _remember(db, path, text)
         parsed = _parse(text, path, stats)
         if parsed is None:
             continue

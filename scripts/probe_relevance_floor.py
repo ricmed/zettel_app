@@ -472,7 +472,27 @@ def main() -> int:
         ),
     )
     parser.add_argument("--json", type=Path, default=None, help="Grava o relatorio como JSON")
+    parser.add_argument(
+        "--floor",
+        choices=("novector",),
+        default=None,
+        help="So imprime retrieval.novector_floor e sai 2 enquanto a planilha nao tem rotulos",
+    )
     args = parser.parse_args()
+    if args.floor == "novector":
+        from zettel.config import load_config
+        from zettel.evals.novector_gold import load_sheet, missing_labels
+
+        cfg = load_config()
+        value = cfg.retrieval.novector_floor.min_vector_similarity
+        print(f"retrieval.novector_floor.min_vector_similarity={value} (provisorio)")
+        sheet = Path("evals/gold/busca-sem-vetor-planilha.csv")
+        if not sheet.is_file():
+            sheet = Path("evals/gold/busca-sem-vetor-modelo.csv")
+        if missing_labels(load_sheet(sheet)):
+            print("rotulos ausentes")
+            return 2
+        return 0
 
     # Note titles carry accents; the Windows console defaults to cp1252.
     if hasattr(sys.stdout, "reconfigure"):

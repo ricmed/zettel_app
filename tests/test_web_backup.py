@@ -53,8 +53,14 @@ def _set_user_version(path: Path, version: int) -> None:
 
 
 def _wait_row(path: Path, job_id: str) -> dict:
+    from zettel.oplock import lock_holder
+
+    lock_file = path.parent / "zettel.lock"
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
+        if lock_holder(lock_file) is not None:
+            time.sleep(0.05)
+            continue
         db = StateDB(path)
         try:
             job = db.get_web_job(job_id)

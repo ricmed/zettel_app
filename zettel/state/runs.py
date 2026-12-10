@@ -22,10 +22,19 @@ _DUPLICATE_COLUMNS = {
 
 
 class RunsMixin(StateBase):
+    def _run_uid(self, run_id: int | None) -> str | None:
+        if run_id is None:
+            return None
+        row = self._fetchone("SELECT run_uid FROM runs WHERE run_id=?", (run_id,))
+        return row["run_uid"] if row else None
+
     def start_run(self, pipeline_signature: str) -> int:
+        from ulid import ULID
+
         cur = self.conn.execute(
-            "INSERT INTO runs (pipeline_signature, started_at, status) VALUES (?, ?, 'running')",
-            (pipeline_signature, self._now()),
+            """INSERT INTO runs (pipeline_signature, started_at, status, run_uid)
+               VALUES (?, ?, 'running', ?)""",
+            (pipeline_signature, self._now(), str(ULID())),
         )
         job_id = current_web_job.get()
         if job_id:
@@ -77,11 +86,12 @@ class RunsMixin(StateBase):
     def record_run_usage(self, run_id: int, rows: list[dict]) -> None:
         """Replace the per-model usage rows of ``run_id`` (``CostTracker.model_usage``)."""
         self.conn.execute("DELETE FROM run_usage WHERE run_id=?", (run_id,))
+        run_uid = self._run_uid(run_id)
         self.conn.executemany(
             """INSERT INTO run_usage
                  (run_id, kind, provider, model, calls, tokens_prompt, tokens_completion,
-                  cache_read_tokens, cache_write_tokens, tokens_embedding, cost_usd)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                  cache_read_tokens, cache_write_tokens, tokens_embedding, cost_usd, run_uid)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [
                 (
                     run_id,
@@ -95,6 +105,7 @@ class RunsMixin(StateBase):
                     int(row.get("cache_write_tokens") or 0),
                     int(row.get("tokens_embedding") or 0),
                     float(row.get("cost_usd") or 0),
+                    run_uid,
                 )
                 for row in rows
             ],
@@ -160,9 +171,10 @@ class RunsMixin(StateBase):
 
     def save_garden_report(self, run_id: int, pipeline: str, report_json: str) -> None:
         self.conn.execute(
-            """INSERT OR REPLACE INTO garden_reports (run_id, pipeline, report_json, created_at)
-               VALUES (?, ?, ?, ?)""",
-            (run_id, pipeline, report_json, self._now()),
+            """INSERT OR REPLACE INTO garden_reports
+                 (run_id, pipeline, report_json, created_at, run_uid)
+               VALUES (?, ?, ?, ?, ?)""",
+            (run_id, pipeline, report_json, self._now(), self._run_uid(run_id)),
         )
         self.conn.commit()
 

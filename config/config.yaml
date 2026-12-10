@@ -376,6 +376,15 @@ retrieval:
     bm25_bypass_max_rank: 5
     bm25_bypass_min_coverage: 0.5  # mesma razao do piso de notas (ADR-003 addendum)
     absolute_min_similarity: -0.70  # cosseno; era 0.15 na escala (1+cos)/2 (ADR-058)
+  # Piso proprio da busca sem o vetor da pergunta. Provisorio, ainda sem gold set.
+  # Nao herda o piso denso (ADR-058). A medicao calibra este numero.
+  novector_floor:
+    enabled: true
+    min_vector_similarity: 0.20
+    bm25_hit_bypasses_floor: true
+    bm25_bypass_max_rank: 5
+    bm25_bypass_min_coverage: 0.5
+    absolute_min_similarity: -0.70
   graph_expansion:
     enabled: true                  # apos o piso, expande sementes pelas arestas tipadas
     max_hops: 5                    # saltos no grafo do ask/RAG (1 ja traz o GraphRAG leve)
@@ -471,6 +480,19 @@ web:
   mcp_allow_paid: true        # bot: catalogo, busca semantica, pergunta, artigo, nota com modelo
   auto_sync_interval_seconds: 10   # varre o vault a cada N s por edições externas (0 = desligado)
   auto_sync_debounce_seconds: 15   # aguarda N s sem novas mudanças antes de enfileirar sync
+
+# ── Sync de estado (ADR-075). null no intervalo usa o do watcher. ──────
+# Papel, URL, envio das notas e intervalo tambem aceitam ZETTEL_SYNC_ROLE,
+# ZETTEL_SYNC_UPSTREAM_URL, ZETTEL_SYNC_CARRY_NOTE_BODIES e
+# ZETTEL_SYNC_INTERVAL_SECONDS no ambiente (Coolify ou .env).
+# Variavel vazia ou ausente mantem o valor daqui.
+sync:
+  role: autonomous             # hub | replica | autonomous. A replica nao se promove.
+  upstream_url: ""             # so a replica. URL do hub, sem barra no fim.
+  interval_seconds: 60         # pausa apos cada replicacao (null: web.auto_sync_interval_seconds)
+  lease_seconds: 1800          # reserva de extract, connect, garden e summarize no hub
+  carry_note_bodies: false     # true: notas e 90_Assets viajam no sync; o resto fica no Syncthing
+  undelete_hours: 24           # corpo do arquivo apagado no Obsidian; o marcador fica ate o par confirmar
 
 # ── Obsidian (#345): templates e Templater gravados pelo init ──────────
 obsidian:

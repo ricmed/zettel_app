@@ -50,12 +50,10 @@ O próximo `sync-manual` com embedding disponível grava os vetores pendentes e 
 O sync acompanha o que acontece com os arquivos (#348):
 
 - **Renomear ou mover** uma ZTL ou um MOC, mantendo o `note_id`/`moc_id` no frontmatter, só atualiza o caminho no banco. A nota não é duplicada, e isso vale também para notas do pipeline. O resultado conta essas notas em **movidas**.
-- **Apagar** uma ZTL ou um MOC deixa a linha no banco. O sync relata a nota como **sem arquivo no vault**, assim como o job da web e o `zettel doctor`.
-- `zettel sync-manual --prune` remove as notas **manuais** apagadas:
+- **Apagar** uma ZTL ou um MOC, manual ou do pipeline, remove a linha no próximo `sync-manual`. O `--prune` não decide: o sync da web chama o mesmo caminho sem essa flag.
   - da ZTL, saem a linha no SQLite, a busca por texto, as arestas e o vetor no Chroma, e os `auto-backlinks` das vizinhas são reconstruídos;
   - do MOC, saem os backrefs das notas que ele listava, o índice de tópicos e a linha no banco.
-
-  Uma nota do pipeline apagada é só relatada, porque `zettel rebuild --what vault` a reescreve a partir do banco. O `--prune` fica só na CLI, por ser destrutivo. Uma nota manual apagada e removida com `--prune` perde a linha; sem `--prune`, a linha fica.
+- `zettel sync-manual --undelete` devolve o texto dentro de `sync.undelete_hours` (24 h). Passado o prazo, o corpo some e o marcador fica, para a outra instância não recriar a linha.
 
 Um MOC escrito à mão com nome livre (`MOC - tema.md`) agora também perde o backref de uma nota que sai da lista dele. Antes, esses backrefs nunca eram removidos.
 
@@ -65,7 +63,7 @@ No fim do `sync-manual`, e também no começo de um `zettel backup`, a retençã
 
 A LIT granular manual vai inteira para `chunks.literature_body`. ZTL e MOC guardam corpo e frontmatter, com `file_checksum`. A ficha SRC vai inteira para `sources.card_body` (`## Resumo` e `## Impressões`). O arquivo no vault continua sendo o que o Obsidian edita.
 
-Se esse arquivo sumir e a linha ainda estiver no banco, `zettel rebuild --what vault` ou `zettel init` (sem `--reset`) recria o `.md` a partir dessa cópia. Os dois só escrevem o que não existe. `--force` no `rebuild` continua sem sobrescrever uma nota `origin: manual` que já está no disco.
+Se o arquivo sumir antes do sync, e a linha ainda estiver no banco, `zettel rebuild --what vault` ou `zettel init` (sem `--reset`) recria o `.md` a partir dessa cópia. Os dois só escrevem o que não existe. Depois do sync, a linha do arquivo apagado já saiu: quem devolve o texto é `sync-manual --undelete`, não o `rebuild`. `--force` no `rebuild` continua sem sobrescrever uma nota `origin: manual` que já está no disco.
 
 ### Notas que o sync não adota
 

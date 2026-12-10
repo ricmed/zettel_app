@@ -26,6 +26,7 @@ Module map:
 ``writing.py``       article
 ``export.py``        skill, manuscript
 ``diagnostics.py``   status, doctor, db-report
+``sync_db.py``       db-sync
 ===================  =========================================================
 
 **The import order below is the order commands appear in ``zettel --help``.**
@@ -64,6 +65,7 @@ from zettel.cli import qa  # ask
 from zettel.cli import writing  # article
 from zettel.cli import export  # skill, manuscript
 from zettel.cli import diagnostics  # status, doctor
+from zettel.cli import sync_db  # db-sync
 # isort: on
 
 #: The command modules, in registration order. Bound to a name so the imports
@@ -84,6 +86,7 @@ COMMAND_MODULES = (
     writing,
     export,
     diagnostics,
+    sync_db,
 )
 
 __all__ = ["COMMAND_MODULES", "app", "console", "main"]

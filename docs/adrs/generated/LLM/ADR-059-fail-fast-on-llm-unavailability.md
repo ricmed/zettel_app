@@ -112,3 +112,7 @@ Before this change, the CLI opened the index up front and refused to run without
 
 Every other phase keeps this ADR's fail-fast, including `connect`, whose search is strict.
 
+## Addendum (2026-12-06): harvest source-card embedding fails open (issue #484)
+
+**Status:** Accepted amendment. `idx.upsert_source` in `_process_file` runs before chunking and used to abort the file when the remote embedding provider was unreachable: the source stayed `processing_status='in_progress'` and never gained chunks. That call now fails open, the same way `sync-manual` does. An error `is_llm_unavailable` classifies is logged, the source is listed in `HarvestOutcome.embedding_pending`, and chunking continues to `completed`. Any other embedding error still propagates. Bibliography LLM unavailability still stops the inbox. A later harvest of the same unchanged file retries the vector when it is missing from the `sources` collection and does not re-chunk. `_complete_incomplete_source` retries it too, so a crash after a failed embed still heals on resume.
+

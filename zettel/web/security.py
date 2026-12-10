@@ -50,6 +50,16 @@ def mcp_token_ok(candidate: str) -> bool:
     return bool(expected) and hmac.compare_digest(candidate.encode(), expected.encode())
 
 
+def sync_token() -> str:
+    """Bearer for ``/sync``. Not the MCP token and not ``SESSION_SECRET``."""
+    return os.environ.get("ZETTEL_SYNC_TOKEN", "")
+
+
+def sync_token_ok(candidate: str) -> bool:
+    expected = sync_token()
+    return bool(expected) and hmac.compare_digest(candidate.encode(), expected.encode())
+
+
 def _sign(request: Request, payload: str) -> str:
     key = request.app.state.service.session_key()
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()

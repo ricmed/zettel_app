@@ -17,6 +17,11 @@ from zettel.similarity import HNSW_SPACE, cosine_from_distance
 
 logger = logging.getLogger(__name__)
 
+
+def _as_floats(vector: Any) -> list[float]:
+    return [float(x) for x in vector]
+
+
 # Collection names
 COL_SOURCES = "sources"
 COL_CHUNKS = "chunks"
@@ -303,6 +308,31 @@ def _parse_dimensions(raw: Any) -> int | None:
         return None
 
 
+def embedding_identity_conflict(
+    identities: list[tuple[str, str, int]],
+    *,
+    provider: str,
+    model: str,
+    dimensions: int | None,
+) -> str | None:
+    """Text for the doctor when SQLite holds a different embedding identity.
+
+    Empty storage is not a conflict. ``dimensions is None`` means the config
+    does not pin a width, so only provider and model are compared.
+    """
+    bad: list[str] = []
+    for stored_provider, stored_model, stored_dimensions in identities:
+        width_ok = dimensions is None or int(stored_dimensions) == int(dimensions)
+        if stored_provider != provider or stored_model != model or not width_ok:
+            bad.append(f"{stored_provider}/{stored_model}@{stored_dimensions}d")
+    if not bad:
+        return None
+    current = f"{provider}/{model}"
+    if dimensions is not None:
+        current = f"{current}@{dimensions}d"
+    return f"SQLite={', '.join(bad)} -> config={current}"
+
+
 def peek_stored_embedding_identity(
     chroma_path: Path,
 ) -> tuple[str | None, str | None, int | None]:
@@ -406,6 +436,8 @@ class VectorIndex:
         )
 
         self.embedding_fn = self._build_embedding_fn(embedding_provider, embedding_model)
+        # SQLite copy of every vector (ADR-005). None until ``attach_state``.
+        self._state = None
         # Vectors computed ahead by ``prime_query_embeddings``, keyed by text.
         self._query_vectors: dict[str, list[float]] = {}
         self._document_vectors: dict[str, list[float]] = {}
@@ -742,12 +774,141 @@ class VectorIndex:
             setattr(self, attr, col)
         return col
 
+    # ── Stored vectors (SQLite) ────────────────────────────────────────
+
+    def attach_state(self, db: Any) -> None:
+        """Keep a copy of every vector in this ``StateDB`` (table ``embeddings``)."""
+        self._state = db
+
+    def pull_embeddings_into_state(self, collection_name: str) -> int:
+        """Copy vectors Chroma already has into SQLite. Does not call the provider.
+
+        Rows already stored are left as they are. Used by ``run_reindex`` before
+        a collection reset, so ``--force`` can rebuild without re-embedding.
+        """
+        if self._state is None:
+            return 0
+        collection = self._named_collection(collection_name)
+        data = collection.get(include=["embeddings", "documents"])
+        ids = list(data.get("ids") or [])
+        raw_embeddings = data.get("embeddings")
+        raw_documents = data.get("documents")
+        embeddings = [] if raw_embeddings is None else list(raw_embeddings)
+        documents = [] if raw_documents is None else list(raw_documents)
+        copied = 0
+        for index, item_id in enumerate(ids):
+            if self._state.get_embedding(collection_name, item_id):
+                continue
+            if index >= len(embeddings) or embeddings[index] is None:
+                continue
+            document = documents[index] if index < len(documents) and documents[index] else ""
+            if not document:
+                continue
+            self._remember_vector(collection_name, item_id, document, _as_floats(embeddings[index]))
+            copied += 1
+        return copied
+
+    def _named_collection(self, collection_name: str) -> Any:
+        collection = {
+            COL_SOURCES: self.sources,
+            COL_CHUNKS: self.chunks,
+            COL_PERMANENT: self.permanent,
+            COL_CHAPTER_SUMMARIES: self.chapter_summaries,
+        }.get(collection_name)
+        if collection is None:
+            raise ValueError(f"Colecao desconhecida: {collection_name}")
+        return collection
+
+    def _document_hash(self, document: str) -> str:
+        from zettel.hashing import normalize_text_for_hash, sha256_hex
+
+        return sha256_hex(normalize_text_for_hash(document))
+
+    def _recall_vector(
+        self, collection_name: str, item_id: str, document: str
+    ) -> list[float] | None:
+        if self._state is None:
+            return None
+        row = self._state.get_embedding(collection_name, item_id)
+        if not row:
+            return None
+        if row["provider"] != self.embedding_provider or row["model"] != self.embedding_model:
+            return None
+        if self.dimensions is not None and int(row["dimensions"]) != int(self.dimensions):
+            return None
+        if row["embedding_input_hash"] != self._document_hash(document):
+            return None
+        from zettel.state.embeddings import unpack_f32
+
+        return unpack_f32(row["vector"])
+
+    def _remember_vector(
+        self, collection_name: str, item_id: str, document: str, vector: list[float]
+    ) -> None:
+        if self._state is None:
+            return
+        from zettel.state.embeddings import pack_f32
+
+        floats = _as_floats(vector)
+        self._state.upsert_embedding(
+            collection_name,
+            item_id,
+            self._document_hash(document),
+            self.embedding_provider,
+            self.embedding_model,
+            len(floats),
+            pack_f32(floats),
+        )
+
+    def _embed_document(self, document: str) -> list[float]:
+        if self.embedding_fn is None:
+            raise RuntimeError("Embedding function not configured")
+        cached = self._document_vectors.get(document)
+        if cached is not None:
+            return list(cached)
+        return _as_floats(self.embedding_fn([document])[0])
+
+    def _write_point(
+        self,
+        collection: Any,
+        collection_name: str,
+        item_id: str,
+        document: str,
+        metadata: dict[str, Any],
+    ) -> bool:
+        """Upsert one point. True when this call paid the embedding provider."""
+        safe_meta = _sanitize_metadata(metadata)
+        vector = self._recall_vector(collection_name, item_id, document)
+        if vector is None and self._state is not None and self.embedding_fn is not None:
+            vector = self._embed_document(document)
+            collection.upsert(
+                ids=[item_id],
+                documents=[document],
+                metadatas=[safe_meta],
+                embeddings=[vector],
+            )
+            self._remember_vector(collection_name, item_id, document, vector)
+            return True
+        if vector is not None:
+            collection.upsert(
+                ids=[item_id],
+                documents=[document],
+                metadatas=[safe_meta],
+                embeddings=[vector],
+            )
+            return False
+        collection.upsert(ids=[item_id], documents=[document], metadatas=[safe_meta])
+        return True
+
+    def _forget_vectors(self, collection_name: str, item_ids: list[str]) -> None:
+        if self._state is not None and item_ids:
+            self._state.delete_embeddings(collection_name, item_ids)
+
     # ── Sources ────────────────────────────────────────────────────────
 
     def upsert_source(self, source_id: str, summary: str, metadata: dict[str, Any]) -> None:
-        safe_meta = _sanitize_metadata(metadata)
-        self.sources.upsert(ids=[source_id], documents=[summary], metadatas=[safe_meta])
-        self._record_embed_usage(summary, label=f"source:{source_id}")
+        if self._write_point(self.sources, COL_SOURCES, source_id, summary, metadata):
+            self._record_embed_usage(summary, label=f"source:{source_id}")
         logger.debug("Index: upsert source %s", source_id)
 
     # ── Chunks ─────────────────────────────────────────────────────────
@@ -761,7 +922,6 @@ class VectorIndex:
         progress: tuple[int, int] | None = None,
     ) -> None:
         """Embed and upsert a chunk. Optional ``progress=(i, total)`` logs X/Y."""
-        safe_meta = _sanitize_metadata(metadata)
         from zettel.llm import clip_text
 
         self._embed_call_count = getattr(self, "_embed_call_count", 0) + 1
@@ -782,7 +942,9 @@ class VectorIndex:
                 chunk_id,
                 clip_text(text),
             )
-        self.chunks.upsert(ids=[chunk_id], documents=[text], metadatas=[safe_meta])
+        paid = self._write_point(self.chunks, COL_CHUNKS, chunk_id, text, metadata)
+        if not paid:
+            return
         if progress:
             i, tot = progress
             self._record_embed_usage(
@@ -799,6 +961,7 @@ class VectorIndex:
         """Remove chunks from the index (e.g. orphans after a re-chunk)."""
         if chunk_ids:
             self.chunks.delete(ids=chunk_ids)
+            self._forget_vectors(COL_CHUNKS, chunk_ids)
             logger.debug("Index: %d chunks removidos", len(chunk_ids))
 
     def chunk_ids_for_source(self, source_id: str) -> set[str]:
@@ -838,7 +1001,6 @@ class VectorIndex:
     def upsert_permanent_note(
         self, note_id: str, embeddable_text: str, metadata: dict[str, Any]
     ) -> None:
-        safe_meta = _sanitize_metadata(metadata)
         from zettel.llm import clip_text
 
         self._embed_call_count = getattr(self, "_embed_call_count", 0) + 1
@@ -848,18 +1010,20 @@ class VectorIndex:
             note_id,
             clip_text(embeddable_text),
         )
-        self.permanent.upsert(ids=[note_id], documents=[embeddable_text], metadatas=[safe_meta])
-        self._record_embed_usage(embeddable_text, label=f"note:{note_id}")
+        if self._write_point(self.permanent, COL_PERMANENT, note_id, embeddable_text, metadata):
+            self._record_embed_usage(embeddable_text, label=f"note:{note_id}")
         logger.debug("Index: upsert nota permanente %s", note_id)
 
     def delete_sources(self, source_ids: list[str]) -> None:
         if source_ids:
             self.sources.delete(ids=source_ids)
+            self._forget_vectors(COL_SOURCES, source_ids)
             logger.debug("Index: %d sources removidos", len(source_ids))
 
     def delete_permanent_notes(self, note_ids: list[str]) -> None:
         if note_ids:
             self.permanent.delete(ids=note_ids)
+            self._forget_vectors(COL_PERMANENT, note_ids)
             logger.debug("Index: %d notas permanentes removidas", len(note_ids))
 
     def query_similar_notes(
@@ -912,6 +1076,25 @@ class VectorIndex:
                 self._stamp_distance(entry, self.permanent, results["distances"][0][i])
             output.append(entry)
         return output[:n_results]
+
+    def query_similar_notes_by_vector(
+        self,
+        vector: list[float],
+        n_results: int = 5,
+        exclude_id: str | None = None,
+        *,
+        purpose: str = "densa",
+        where: dict[str, Any] | None = None,
+    ) -> list[dict]:
+        """Nearest notes to a vector this process already has. Does not embed."""
+        marker = "\x00zettel-vector"
+        self._query_vectors[marker] = _as_floats(vector)
+        try:
+            return self.query_similar_notes(
+                marker, n_results, exclude_id, purpose=purpose, where=where
+            )
+        finally:
+            self._query_vectors.pop(marker, None)
 
     def query_notes_by_ids(
         self,
@@ -969,7 +1152,6 @@ class VectorIndex:
         """Embed a chapter summary. Read back by `zettel/catalog.py`."""
         from zettel.llm import clip_text
 
-        safe_meta = _sanitize_metadata(metadata)
         self._embed_call_count = getattr(self, "_embed_call_count", 0) + 1
         logger.debug(
             "Embedding [%d] upsert resumo de capitulo %s | %s",
@@ -977,10 +1159,10 @@ class VectorIndex:
             chapter_id,
             clip_text(embeddable_text),
         )
-        self.chapter_summaries.upsert(
-            ids=[chapter_id], documents=[embeddable_text], metadatas=[safe_meta]
-        )
-        self._record_embed_usage(embeddable_text, label=f"chapter:{chapter_id}")
+        if self._write_point(
+            self.chapter_summaries, COL_CHAPTER_SUMMARIES, chapter_id, embeddable_text, metadata
+        ):
+            self._record_embed_usage(embeddable_text, label=f"chapter:{chapter_id}")
 
     def query_chapter_summaries(self, query_text: str, n_results: int = 20) -> list[dict]:
         """Nearest chapter summaries to ``query_text``.
@@ -1028,6 +1210,7 @@ class VectorIndex:
     def delete_chapter_summaries(self, chapter_ids: list[str]) -> None:
         if chapter_ids:
             self.chapter_summaries.delete(ids=chapter_ids)
+            self._forget_vectors(COL_CHAPTER_SUMMARIES, chapter_ids)
             logger.debug("Index: %d resumos de capitulo removidos", len(chapter_ids))
 
     def find_similar_chunks(

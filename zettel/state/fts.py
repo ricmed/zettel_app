@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from zettel.search_terms import fts_match_expr
+from zettel.search_terms import fts_match_expr, fts_query_terms
 from zettel.state.base import StateBase
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,23 @@ class FtsMixin(StateBase):
     def search_notes_fts(self, query: str, limit: int = 20) -> list[dict]:
         """BM25 lexical search over notes. Returns ``[{note_id, rank}]``."""
         return self._fts_search("fts_notes", "note_id", query, limit)
+
+    def search_note_titles_fts(self, query: str, limit: int = 20) -> list[dict]:
+        """BM25 over the title column only, so a title match is its own RRF channel."""
+        if not self.fts_enabled:
+            return []
+        terms = fts_query_terms(query)
+        if not terms:
+            return []
+        match = " OR ".join(f'title : "{term}"' for term in terms)
+        try:
+            return self._fetchall(
+                "SELECT note_id, rank FROM fts_notes WHERE fts_notes MATCH ? ORDER BY rank LIMIT ?",
+                (match, limit),
+            )
+        except sqlite3.OperationalError as exc:
+            logger.warning("Busca FTS de titulo falhou: %s", exc)
+            return []
 
     def search_chapter_summaries_fts(self, query: str, limit: int = 20) -> list[dict]:
         """BM25 lexical search over chapter summaries. Returns ``[{chapter_id, rank}]``."""

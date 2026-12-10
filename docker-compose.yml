@@ -10,8 +10,17 @@ services:
         TORCH_EXTRA: ${TORCH_EXTRA:-cpu}
     image: zettel-app
     env_file: .env
+    environment:
+      # O painel do Coolify preenche o .env deste recurso. Vazio mantem o config.yaml.
+      ZETTEL_SYNC_ROLE: ${ZETTEL_SYNC_ROLE:-}
+      ZETTEL_SYNC_UPSTREAM_URL: ${ZETTEL_SYNC_UPSTREAM_URL:-}
+      ZETTEL_SYNC_CARRY_NOTE_BODIES: ${ZETTEL_SYNC_CARRY_NOTE_BODIES:-}
+      ZETTEL_SYNC_INTERVAL_SECONDS: ${ZETTEL_SYNC_INTERVAL_SECONDS:-}
+      ZETTEL_SYNC_TOKEN: ${ZETTEL_SYNC_TOKEN:-}
     ports:
-      - "5000:5000"
+      # Porta do host. Dentro do container continua 5000. No Coolify, outro recurso
+      # na mesma VPS usa ZETTEL_PUBLISH_PORT=5001 para nao disputar a 5000.
+      - "${ZETTEL_PUBLISH_PORT:-5000}:5000"
     volumes:
       - ./data:/app/data # state.db, chroma, inbox, cache
       - ./vault:/app/vault # abra esta pasta no Obsidian
@@ -22,32 +31,6 @@ services:
       interval: 30s
       timeout: 5s
       start_period: 30s
-    restart: unless-stopped
-
-  # Sidecar opcional de sincronia (Syncthing) para o vault.
-  # `docker compose up -d` não sobe este serviço. Para ligá-lo:
-  #   docker compose --profile syncthing up -d
-  #   ou COMPOSE_PROFILES=syncthing (no Coolify, variável do recurso).
-  # A GUI fica em 127.0.0.1:8384 (túnel SSH). Defina usuário e senha nesse
-  # túnel antes de criar o domínio no Coolify. Domains do serviço syncthing =
-  # https://sync-zettel.ricmed.dev:8384 (o sufixo é a porta interna; o navegador
-  # abre https://sync-zettel.ricmed.dev). Sem labels Traefik: o Coolify gera
-  # e regrava as labels a cada deploy.
-  # Veja docs/sincronizacao.md antes de expor a porta 8384 fora do loopback.
-  syncthing:
-    image: lscr.io/linuxserver/syncthing:latest
-    profiles: ["syncthing"]
-    environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=America/Sao_Paulo
-    volumes:
-      - ./data/syncthing:/config
-      - ./vault:/vault
-    ports:
-      - "127.0.0.1:8384:8384"   # UI web só no loopback; use túnel SSH ou proxy protegido
-      - "22000:22000/tcp"
-      - "22000:22000/udp"
     restart: unless-stopped
 
 volumes:

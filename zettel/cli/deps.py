@@ -54,6 +54,7 @@ MUTATING_COMMANDS = frozenset(
         "suggest-links",
         "new-note",
         "run-all",
+        "db-sync",
     }
 )
 
@@ -171,7 +172,7 @@ def get_idx(cfg, db=None, yes: bool = False):
     from zettel.index import EmbeddingSpaceMismatch, VectorIndex, index_kwargs
 
     try:
-        return VectorIndex(**index_kwargs(cfg))
+        idx = VectorIndex(**index_kwargs(cfg))
     except EmbeddingSpaceMismatch as exc:
         warn_embedding_mismatch(exc)
         if not confirm_embedding_reprocess(yes):
@@ -200,10 +201,16 @@ def get_idx(cfg, db=None, yes: bool = False):
                 key_label="Colecao",
                 value_label="Vetores",
             )
+            if db is not None:
+                idx.attach_state(db)
             return idx
         finally:
             if own_db and db is not None:
                 db.close()
+
+    if db is not None:
+        idx.attach_state(db)
+    return idx
 
 
 def preflight_gate(estimate, yes: bool, db=None) -> None:

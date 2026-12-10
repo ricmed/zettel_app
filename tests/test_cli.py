@@ -100,6 +100,7 @@ EXPECTED_COMMANDS = [
     "status",
     "doctor",
     "db-report",
+    "db-sync",
 ]
 
 # Infrastructure modules: they may be imported by command modules. Anything else

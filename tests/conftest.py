@@ -42,6 +42,14 @@ def _no_network(monkeypatch):
     for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.lower(), raising=False)
+    # A developer .env must not turn the suite into a replica of the live hub.
+    for name in (
+        "ZETTEL_SYNC_ROLE",
+        "ZETTEL_SYNC_UPSTREAM_URL",
+        "ZETTEL_SYNC_CARRY_NOTE_BODIES",
+        "ZETTEL_SYNC_TOKEN",
+    ):
+        monkeypatch.delenv(name, raising=False)
     real_connect = socket.socket.connect
     real_connect_ex = socket.socket.connect_ex
 

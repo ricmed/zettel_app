@@ -178,6 +178,12 @@ class FakeVectorIndex:
             raise ValueError(f"Colecao desconhecida: {collection_name}")
         return {i for i in ids if i in self.store[collection_name]}
 
+    def attach_state(self, db: Any) -> None:
+        self._state = db
+
+    def pull_embeddings_into_state(self, collection_name: str) -> int:
+        return 0
+
     # -- writes --------------------------------------------------------------
 
     def upsert_source(self, source_id: str, summary: str, metadata: dict[str, Any]) -> None:
@@ -261,6 +267,18 @@ class FakeVectorIndex:
     ) -> list[dict]:
         self._record("query_similar_notes", query_text)
         return self._hits("permanent_notes", n_results, exclude_id=exclude_id, where=where)
+
+    def query_similar_notes_by_vector(
+        self,
+        vector: list[float],
+        n_results: int = 5,
+        exclude_id: str | None = None,
+        *,
+        purpose: str = "densa",
+        where: dict[str, Any] | None = None,
+    ) -> list[dict]:
+        self._record("query_similar_notes_by_vector", len(vector))
+        return self.query_similar_notes("", n_results, exclude_id, purpose=purpose, where=where)
 
     def query_notes_by_ids(
         self,

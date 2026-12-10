@@ -97,13 +97,14 @@ class ConnectionsMixin(StateBase):
         self.conn.execute(
             """INSERT INTO note_connections
                (source_note_id, target_note_id, relation_type, description, origin,
-                prompt_checksum, model, run_id, status, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                prompt_checksum, model, run_id, run_uid, status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(source_note_id, target_note_id, relation_type) DO UPDATE SET
                  description=excluded.description,
                  prompt_checksum=excluded.prompt_checksum,
                  model=excluded.model,
                  run_id=excluded.run_id,
+                 run_uid=excluded.run_uid,
                  status=excluded.status,
                  created_at=excluded.created_at""",
             (
@@ -115,6 +116,7 @@ class ConnectionsMixin(StateBase):
                 prompt_checksum,
                 model,
                 run_id,
+                self._run_uid(run_id),
                 status,
                 self._now(),
             ),

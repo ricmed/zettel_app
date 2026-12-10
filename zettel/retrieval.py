@@ -65,6 +65,9 @@ class RetrievedNote:
     # Fraction of the query's FTS terms actually present in this note. Only the
     # lexical bypass reads it; None when the hit never matched BM25.
     bm25_coverage: float | None = None
+    # Rank in a lexical channel that is not BM25 (title, vocabulary). The
+    # no-vector floor may treat it as a lexical hit. The dense floor does not.
+    lexical_rank: int | None = None
     vector_distance: float | None = None
     # Space of the collection that produced ``vector_distance`` (ADR-058).
     distance_space: str = "cosine"
@@ -262,16 +265,31 @@ class Retriever:
         excluded = self._notes_of_sources(exclude_source_ids)
         vector_hits = self._vector_notes(query, pool, exclude_id, purpose=purpose)
         bm25_hits = self._bm25_notes(query, pool, exclude_id) if mode == "hybrid" else []
+        title_hits = self.db.search_note_titles_fts(query, limit=pool) if mode == "hybrid" else []
+        vocab_hits = self._vocabulary_hits(query, exclude_id) if mode == "hybrid" else []
+        borrowed_hits = self._borrowed_hits(bm25_hits, pool, exclude_id) if mode == "hybrid" else []
         vector_hits, topic_seed_ids = self._add_topic_index_seeds(query, vector_hits, exclude_id)
         if excluded:
             vector_hits = [h for h in vector_hits if h["id"] not in excluded]
             bm25_hits = [h for h in bm25_hits if h["note_id"] not in excluded]
+            title_hits = [h for h in title_hits if h["note_id"] not in excluded]
+            vocab_hits = [h for h in vocab_hits if h["note_id"] not in excluded]
+            borrowed_hits = [h for h in borrowed_hits if h.get("id") not in excluded]
 
-        fused = self._rrf_fuse_notes(vector_hits, bm25_hits)
+        fused = self._rrf_fuse_notes(
+            vector_hits,
+            bm25_hits,
+            [("title", title_hits), ("vocabulary", vocab_hits), ("borrowed", borrowed_hits)],
+        )
         for hit in fused:
             if hit.note_id in topic_seed_ids:
                 hit.origin = "topic_index"
-        self._apply_relevance_floor(fused, relevance_floor, min_vector_similarity)
+        floor_cfg = None
+        if getattr(self, "_vector_was_offline", False) and not vector_hits:
+            floor_cfg = self.cfg.retrieval.novector_floor
+        self._apply_relevance_floor(
+            fused, relevance_floor, min_vector_similarity, floor_cfg=floor_cfg
+        )
         candidates = fused[: max(topk, 10)]
 
         eligible = [hit for hit in fused if hit.passed_floor]
@@ -443,14 +461,129 @@ class Retriever:
         *,
         purpose: str = "densa",
     ) -> list[dict]:
+        self._vector_was_offline = False
         try:
-            return self.idx.query_similar_notes(
+            hits = self.idx.query_similar_notes(
                 query, n_results=pool, exclude_id=exclude_id, purpose=purpose
             )
-        except Exception as e:
-            self._raise_if_strict(e)
-            logger.warning("Busca vetorial de notas falhou: %s", e)
+        except Exception as exc:
+            cached = self._cached_query_vector(query) if self._outage(exc) else None
+            if cached is not None:
+                try:
+                    return self.idx.query_similar_notes_by_vector(
+                        cached, pool, exclude_id, purpose=purpose
+                    )
+                except Exception as inner:
+                    self._raise_if_strict(inner)
+                    logger.warning("Busca pelo vetor guardado falhou: %s", inner)
+            if self._outage(exc):
+                self._vector_was_offline = True
+            self._raise_if_strict(exc)
+            logger.warning("Busca vetorial de notas falhou: %s", exc)
             return []
+        self._remember_primed_query(query)
+        return hits
+
+    def _outage(self, exc: BaseException) -> bool:
+        from zettel.llm import is_llm_unavailable
+
+        return is_llm_unavailable(exc)
+
+    def _query_hash(self, query: str) -> str:
+        import hashlib
+
+        return hashlib.sha256(fold(query).encode("utf-8")).hexdigest()
+
+    def _cached_query_vector(self, query: str) -> list[float] | None:
+        getter = getattr(self.db, "get_query_embedding", None)
+        if getter is None:
+            return None
+        row = getter(self._query_hash(query))
+        if not row:
+            return None
+        if (
+            row["provider"] != self.cfg.embedding.provider
+            or row["model"] != self.cfg.embedding.model
+        ):
+            return None
+        from zettel.state.embeddings import unpack_f32
+
+        return unpack_f32(row["vector"])
+
+    def remember_query_vector(self, query: str, vector: list[float]) -> None:
+        """Keep one query vector on this machine so the same question works offline."""
+        saver = getattr(self.db, "upsert_query_embedding", None)
+        if saver is None or not vector:
+            return
+        from zettel.state.embeddings import pack_f32
+
+        saver(
+            self._query_hash(query),
+            self.cfg.embedding.provider,
+            self.cfg.embedding.model,
+            len(vector),
+            pack_f32(vector),
+        )
+
+    def _remember_primed_query(self, query: str) -> None:
+        primed = getattr(self.idx, "_query_vectors", None) or {}
+        vector = primed.get(query)
+        if vector:
+            self.remember_query_vector(query, list(vector))
+
+    def _vocabulary_hits(self, query: str, exclude_id: str | None) -> list[dict]:
+        """Notes the acervo already names for a term in the question. No embedding."""
+        hits: list[dict] = []
+        seen: set[str] = set()
+        for match in self.db.match_topic_index(fold(query)):
+            note_id = match.get("note_id")
+            if not note_id or note_id == exclude_id or note_id in seen:
+                continue
+            seen.add(note_id)
+            hits.append({"note_id": note_id})
+        return hits
+
+    def _borrowed_hits(self, seeds: list[dict], pool: int, exclude_id: str | None) -> list[dict]:
+        """Average the stored vectors of the best lexical seeds and search with that."""
+        vectors: list[list[float]] = []
+        from zettel.state.embeddings import unpack_f32
+
+        for seed in seeds[:3]:
+            note_id = seed.get("note_id") or seed.get("id")
+            if not note_id:
+                continue
+            row = self.db.get_embedding("permanent_notes", note_id)
+            if not row:
+                continue
+            vectors.append(unpack_f32(row["vector"]))
+        if not vectors:
+            return []
+        width = len(vectors[0])
+        average = [sum(vector[i] for vector in vectors) / len(vectors) for i in range(width)]
+        try:
+            return self.idx.query_similar_notes_by_vector(
+                average, pool, exclude_id, purpose="vetor emprestado"
+            )
+        except Exception as exc:
+            self._raise_if_strict(exc)
+            logger.warning("Vetor emprestado falhou: %s", exc)
+            return []
+
+    def similar_to_note(self, note_id: str, topk: int | None = None) -> NoteSearchResult:
+        """Neighbours of one note, using the vector it already has."""
+        topk = topk if topk is not None else self.cfg.retrieval.browse_topk
+        row = self.db.get_embedding("permanent_notes", note_id)
+        if not row:
+            return NoteSearchResult(hits=[], candidates=[])
+        from zettel.state.embeddings import unpack_f32
+
+        raw = self.idx.query_similar_notes_by_vector(
+            unpack_f32(row["vector"]), topk, note_id, purpose="mais como esta"
+        )
+        fused = self._rrf_fuse_notes(raw, [])
+        self._apply_relevance_floor(fused, None, None)
+        passed = [hit for hit in fused if hit.passed_floor]
+        return NoteSearchResult(hits=passed[:topk], candidates=fused[: max(topk, 10)])
 
     def _add_topic_index_seeds(
         self,
@@ -612,8 +745,15 @@ class Retriever:
         max_rank = floor_cfg.bm25_bypass_max_rank
         min_cov = floor_cfg.bm25_bypass_min_coverage
 
+        novector = floor_cfg is self.cfg.retrieval.novector_floor
         for hit in fused:
             similarity = hit.similarity
+            rank_for_bypass = hit.bm25_rank
+            coverage = hit.bm25_coverage
+            if rank_for_bypass is None and novector:
+                rank_for_bypass = getattr(hit, "lexical_rank", None)
+                if rank_for_bypass is not None and getattr(hit, "origin", "") == "vocabulary":
+                    coverage = 1.0
 
             if similarity is not None and similarity < abs_min:
                 hit.passed_floor = False
@@ -625,15 +765,16 @@ class Retriever:
 
             if (
                 floor_cfg.bm25_hit_bypasses_floor
-                and hit.bm25_rank is not None
-                and hit.bm25_rank <= max_rank
+                and rank_for_bypass is not None
+                and rank_for_bypass <= max_rank
             ):
-                coverage = hit.bm25_coverage
+                if hit.bm25_rank is not None:
+                    coverage = hit.bm25_coverage
                 if coverage is None or coverage >= min_cov:
                     hit.passed_floor = True
                     cov_txt = "" if coverage is None else f", cobertura {coverage:.0%}"
                     hit.floor_reason = (
-                        f"match lexical forte (bm25 rank {hit.bm25_rank} <= {max_rank}{cov_txt})"
+                        f"match lexical forte (bm25 rank {rank_for_bypass} <= {max_rank}{cov_txt})"
                     )
                     continue
                 # Ranked well among the matches, but the note only contains a
@@ -641,7 +782,7 @@ class Retriever:
                 # check instead of bypassing it.
                 bypass_denied = (
                     f"cobertura lexical {coverage:.0%} < {min_cov:.0%} "
-                    f"(bm25 rank {hit.bm25_rank}), sem bypass"
+                    f"(bm25 rank {rank_for_bypass}), sem bypass"
                 )
             else:
                 bypass_denied = ""
@@ -658,10 +799,10 @@ class Retriever:
 
             # No vector distance at all — only evidence is a bm25 hit that
             # didn't qualify for bypass (rank worse than max_rank).
-            if hit.bm25_rank is not None:
+            if rank_for_bypass is not None:
                 hit.passed_floor = False
                 hit.floor_reason = (
-                    f"match lexical fraco (bm25 rank {hit.bm25_rank} > {max_rank}), "
+                    f"match lexical fraco (bm25 rank {rank_for_bypass} > {max_rank}), "
                     f"sem dado de similaridade vetorial"
                 )
             else:
@@ -678,7 +819,10 @@ class Retriever:
     # ── RRF fusion ─────────────────────────────────────────────────────
 
     def _rrf_fuse_notes(
-        self, vector_hits: list[dict], bm25_hits: list[dict]
+        self,
+        vector_hits: list[dict],
+        bm25_hits: list[dict],
+        lexical_lists: list[tuple[str, list[dict]]] | None = None,
     ) -> list[RetrievedNote]:
         k = self.cfg.retrieval.rrf_k
         scores: dict[str, float] = {}
@@ -703,6 +847,24 @@ class Retriever:
             rn = merged.setdefault(nid, RetrievedNote(note_id=nid, score=0.0))
             rn.bm25_rank = rank
             rn.bm25_coverage = hit.get("coverage")
+
+        for origin, hits in lexical_lists or []:
+            for rank, hit in enumerate(hits, start=1):
+                nid = hit.get("note_id") or hit.get("id")
+                if not nid:
+                    continue
+                scores[nid] = scores.get(nid, 0.0) + 1.0 / (k + rank)
+                fresh = nid not in merged
+                rn = merged.setdefault(nid, RetrievedNote(note_id=nid, score=0.0))
+                if fresh:
+                    rn.origin = origin
+                if rn.lexical_rank is None or rank < rn.lexical_rank:
+                    rn.lexical_rank = rank
+                if hit.get("distance") is not None and rn.vector_distance is None:
+                    rn.vector_distance = hit["distance"]
+                    rn.distance_space = _hit_distance_space(hit, self._distance_space())
+                if hit.get("document") and not rn.document:
+                    rn.document = hit["document"]
 
         for nid, rn in merged.items():
             rn.score = scores[nid]

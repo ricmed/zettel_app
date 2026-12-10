@@ -7,6 +7,8 @@ os Field defaults usados como fallback (YAML ausente, chave omitida, testes).
 from __future__ import annotations
 
 import logging
+import math
+import os
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -642,6 +644,26 @@ class WebConfig(BaseModel):
     auto_sync_debounce_seconds: float = Field(default=15.0, ge=0)
 
 
+class SyncConfig(BaseModel):
+    """Papel desta instância na sincronização do estado (ADR-075)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # hub responde /sync. replica puxa o upstream. autonomo nao tem par.
+    # Uma replica nao se promove quando o hub nao responde.
+    role: Literal["hub", "replica", "autonomous"] = "autonomous"
+    upstream_url: str = ""
+    # null usa web.auto_sync_interval_seconds. Padrao 60 s apos o fim de cada ciclo.
+    interval_seconds: float | None = Field(default=60.0, ge=0, allow_inf_nan=False)
+    # Prazo da reserva de extract, connect, garden e summarize. O mesmo holder renova.
+    lease_seconds: float = Field(default=1800.0, gt=0)
+    # Ligado, o push leva o markdown e as imagens e a materializacao mescla o disco.
+    # Desligado, o Syncthing continua dono dos arquivos.
+    carry_note_bodies: bool = False
+    # Corpo guardado para sync-manual --undelete. O marcador do delete nao usa este prazo.
+    undelete_hours: float = Field(default=24.0, gt=0)
+
+
 class ObsidianConfig(BaseModel):
     """Vault preparado para o Obsidian pelo init (#345). Catalogo: config.yaml -> obsidian."""
 
@@ -766,6 +788,11 @@ class RetrievalConfig(BaseModel):
     chapter_floor: RelevanceFloorConfig = Field(
         default_factory=lambda: RelevanceFloorConfig(min_vector_similarity=0.40)
     )
+    # Piso da busca quando nao ha vetor da pergunta. Provisorio: a medicao
+    # do gold set (entrega seguinte) e quem calibra. Nao herda o piso denso.
+    novector_floor: RelevanceFloorConfig = Field(
+        default_factory=lambda: RelevanceFloorConfig(min_vector_similarity=0.20)
+    )
     ask: AskConfig = Field(default_factory=AskConfig)
     article: ArticleConfig = Field(default_factory=ArticleConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
@@ -853,6 +880,7 @@ class AppConfig(BaseModel):
     summarize: SummarizeConfig = Field(default_factory=SummarizeConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     web: WebConfig = Field(default_factory=WebConfig)
+    sync: SyncConfig = Field(default_factory=SyncConfig)
     obsidian: ObsidianConfig = Field(default_factory=ObsidianConfig)
     manuscript: ManuscriptConfig = Field(default_factory=ManuscriptConfig)
     library: LibraryConfig = Field(default_factory=LibraryConfig)
@@ -929,9 +957,56 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         logger.warning("Arquivo de config não encontrado: %s — usando defaults", config_path)
 
     if not data:
-        return _default_app_config(project_root)
+        return _apply_sync_env(_default_app_config(project_root))
 
-    return AppConfig(**_anchor_relative_paths(data, project_root))
+    return _apply_sync_env(AppConfig(**_anchor_relative_paths(data, project_root)))
+
+
+def _apply_sync_env(cfg: AppConfig) -> AppConfig:
+    """Coolify and the local ``.env`` override the sync knobs that differ per machine.
+
+    An empty or absent variable keeps the YAML value. ``config.yaml`` stays the
+    committed default (autonomous, no upstream).
+    """
+    updates: dict[str, Any] = {}
+    role = os.environ.get("ZETTEL_SYNC_ROLE", "").strip()
+    if role:
+        if role not in ("hub", "replica", "autonomous"):
+            raise ValueError(
+                f"ZETTEL_SYNC_ROLE deve ser hub, replica ou autonomous, obtido {role!r}."
+            )
+        updates["role"] = role
+    upstream = os.environ.get("ZETTEL_SYNC_UPSTREAM_URL", "").strip()
+    if upstream:
+        updates["upstream_url"] = upstream
+    carry = os.environ.get("ZETTEL_SYNC_CARRY_NOTE_BODIES", "").strip()
+    if carry:
+        updates["carry_note_bodies"] = _env_bool("ZETTEL_SYNC_CARRY_NOTE_BODIES", carry)
+    interval_raw = os.environ.get("ZETTEL_SYNC_INTERVAL_SECONDS", "").strip()
+    if interval_raw:
+        try:
+            interval = float(interval_raw)
+        except ValueError as exc:
+            raise ValueError(
+                f"ZETTEL_SYNC_INTERVAL_SECONDS deve ser um numero >= 0, obtido {interval_raw!r}."
+            ) from exc
+        if not math.isfinite(interval) or interval < 0:
+            raise ValueError(
+                "ZETTEL_SYNC_INTERVAL_SECONDS deve ser um numero finito >= 0, "
+                f"obtido {interval_raw!r}."
+            )
+        updates["interval_seconds"] = interval
+    if not updates:
+        return cfg
+    return cfg.model_copy(update={"sync": cfg.sync.model_copy(update=updates)})
+
+
+def _env_bool(name: str, raw: str) -> bool:
+    if raw.lower() in ("1", "true", "yes", "on"):
+        return True
+    if raw.lower() in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} deve ser true ou false, obtido {raw!r}.")
 
 
 def llm_phase(cfg: Any, phase: str) -> LLMPhaseConfig:

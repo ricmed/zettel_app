@@ -65,6 +65,10 @@ The user owns the notes even without internet or an LLM. ADR-030 made `sync-manu
 * `zettel/cli/obsidian.py`, `zettel/cli/manual.py`, `zettel/cli/maintenance.py`
 * `tests/test_obsidian_templates.py`, `tests/test_sync.py`, `tests/test_vault.py`, `tests/test_cli_commands.py`
 
+## Addendum (2026-12-06): a missing file deletes the row (#497)
+
+Point 8 above is the #348 behaviour. It no longer holds. `sync-manual` deletes the row of a missing note or MOC, manual or pipeline, whether or not `--prune` is passed. The web job calls `run_sync_manual` without that flag, so the flag cannot be the gate. `sync-manual --undelete` writes the retained markdown back for `sync.undelete_hours`. The detail is the [ADR-030 addendum](./ADR-030-manual-notes-adopted-at-sync-without-review-gate.md).
+
 ## Addendum (2026-12-02): external vault synchronization and Syncthing artifact protection (#458, #460)
 
 When the vault is synchronized across devices (Windows/Linux Obsidian ↔ VPS Docker/Coolify via Syncthing sidecar with `PUID=1000`/`PGID=1000`), **only `vault/` is synchronized — never `data/`** (`state.db` and `chroma/` remain exclusive to the host/VPS, preventing binary database corruption and split-brain state).
@@ -75,4 +79,4 @@ When the vault is synchronized across devices (Windows/Linux Obsidian ↔ VPS Do
 
 ## Addendum (2026-12-03): Syncthing GUI on the Coolify proxy (#463)
 
-The sidecar stays behind the Compose profile `syncthing`, so `docker compose up` does not start it. Enable it with `--profile syncthing` or `COMPOSE_PROFILES=syncthing` (the Coolify resource variable; Coolify does not pass `--profile` on its own). On Coolify the GUI is served by the proxy at `https://sync-zettel.ricmed.dev`. The Domains field is `https://sync-zettel.ricmed.dev:8384`: the suffix is the port inside the container, and visitors use port 443. Host port 8384 stays bound to `127.0.0.1`. That loopback bind does not cover proxy traffic to the container, so the GUI user and password are set through the SSH tunnel before the Coolify domain is created. The password is not stored in the repository. Sync traffic stays on published `22000` TCP and UDP. Synchronization remains `vault/` only — never `data/`.
+The Compose profile `syncthing` was removed (#498). Vault files other than the notes travel by hash (`vault_files`, `GET /sync/blob/{sha256}`), and the state travels by the sqlite-sync payload. Synchronization remains `vault/` for those files and never copies `data/` as a raw database. Readers still ignore a leftover `.sync-conflict` or `.syncthing.*` file.

@@ -141,3 +141,13 @@ The Estante ([ADR-068](../WEB/ADR-068-estante-books-as-liv-notes.md)) adds a fif
 ## Addendum (2026-11-21): the granular LIT file is retained in full (issue #415)
 
 **Status:** Accepted amendment. `sync-manual` still adopts the note, and the vault file is still what Obsidian edits. At the end of that run, `retention.flush` stores the granular LIT markdown in `chunks.literature_body` — the whole file, not the embeddable text. The skip key is `whole_file_sha256` of that file, so a frontmatter-only edit, or an edit that only touches a managed block, refreshes the row. `rebuild` and `init` recreate a missing granular LIT from `literature_body` when the column is set, and from `summary_json` only when it is empty. An existing manual file is not overwritten, including by `rebuild --force`. See [ADR-072](../INFRA/ADR-072-encrypted-backup-archive.md).
+
+## Addendum (2026-12-06): deleting the file deletes the row (#497)
+
+**Status:** Accepted amendment. A missing vault file is a delete, for a manual note and for a pipeline note. `sync-manual` no longer only reports it, and `--prune` no longer decides.
+
+* A missing SRC removes the source, its chunks, its literature files and the permanent notes of that source.
+* A missing granular LIT removes its concepts and their permanent notes. The chunk row stays.
+* A missing ZTL removes its edges, the wikilink from the other notes' bodies, and the hub MOC anchored on it.
+* The markdown is kept in `sync_tombstones` for `sync.undelete_hours` (24). `sync-manual --undelete` writes those files back and drops the marker. After the window the body is cleared and the marker stays.
+* Until the peer sends `X-Sync-Applied: 1`, an unacked marker deletes a recreated row again. The ack retires the block. The delete of the row itself still travels by the sqlite-sync CRDT.

@@ -1,4 +1,4 @@
-# zettel_app ADR Index (72 Decisions)
+# zettel_app ADR Index (75 Decisions)
 
 **Last Updated**: 2026-12-02  
 **Status**: Complete — 72 formal ADRs (001–073; 044 unused) across 13 modules
@@ -9,8 +9,8 @@
 
 | Module | Count | ADRs |
 |--------|-------|------|
-| **INFRA** | 16 | [001–008, 041–042, 052, 054, 058, 064–065, 072](#infra-core-infrastructure) |
-| **RETRIEVAL** | 5 | [009–010, 036, 043, 047](#retrieval-hybrid-search--graph) |
+| **INFRA** | 18 | [001–008, 041–042, 052, 054, 058, 064–065, 072, 075–076](#infra-core-infrastructure) |
+| **RETRIEVAL** | 6 | [009–010, 036, 043, 047, 074](#retrieval-hybrid-search--graph) |
 | **HARVEST** | 8 | [011–014, 027, 033, 046, 057](#harvest-ingestion--paging) |
 | **EXTRACT** | 5 | [015, 034, 049–050, 069](#extract-literature-notes) |
 | **REVIEW** | 4 | [016–018, 045](#review-approval-gate) |
@@ -165,6 +165,24 @@
 
 ---
 
+### ADR-075: State sync uses sqlite-sync
+
+- **Status**: Accepted
+- **Date**: 2026-12-06
+- **Summary**: Two instances converge by exchanging sqlite-sync payloads. The merge is the extension's CRDT: a delete wins, including an `llm_cache` delete. It does not apply the domain status rules. Integer primary keys and NOT NULL columns without DEFAULT are initialized with the skip-check flag. `cloudsync_network_init` is not used.
+- **Link**: [`ADR-075-state-sync-uses-sqlite-sync.md`](./generated/INFRA/ADR-075-state-sync-uses-sqlite-sync.md)
+
+---
+
+### ADR-076: Vault notes and images are materialized from the sync rows
+
+- **Status**: Accepted
+- **Date**: 2026-12-06
+- **Summary**: With `sync.carry_note_bodies`, markdown is flushed into the row before a payload and written back with a three-way merge against a local base. Images travel by SHA-256 in `asset_blobs` and land in `90_Assets/`. Other vault files travel in `vault_files`. The row merge stays the sqlite-sync CRDT.
+- **Link**: [`ADR-076-vault-files-merge-from-sync.md`](./generated/INFRA/ADR-076-vault-files-merge-from-sync.md)
+
+---
+
 ## RETRIEVAL — Hybrid Search & Graph
 
 ### ADR-009: Graph-Based Note Discovery with Weighted BFS Expansion
@@ -209,6 +227,15 @@
 - **Date**: 2026-09-03
 - **Summary**: A cheap term -> note map on two surfaces (an `auto-topic-index` managed block per MOC, mirrored into a `topic_index_terms` table), sharing one term-extraction rule with the skill export. A query term that matches routes the note back through the **same** relevance floor carrying a real vector distance (id-restricted Chroma query) — never as a bypass, which is the shape of a bug already fixed once in the BM25 path. Amendment (2026-09-10): the literature-index / source-scope surface is gone — it never seeded retrieval.
 - **Link**: [`ADR-036-topic-index-routing-not-representation.md`](./generated/RETRIEVAL/ADR-036-topic-index-routing-not-representation.md)
+
+---
+
+### ADR-074: Search without the query vector
+
+- **Status**: Accepted
+- **Date**: 2026-12-06
+- **Summary**: Title, acervo vocabulary and a borrowed vector join hybrid RRF even when the question is embedded. Without a query vector, `retrieval.novector_floor` (provisional 0.20) decides. The gold set calibrates that floor later.
+- **Link**: [`ADR-074-search-without-query-vector.md`](./generated/RETRIEVAL/ADR-074-search-without-query-vector.md)
 
 ---
 
@@ -689,7 +716,7 @@
   - **Sync fails open on embedding.** This is the exception to ADR-059: SQLite and FTS always get the note, and vectors stay pending until a sync that can reach the embedding.
   - **Templates from the builders.** The Templater templates are generated from the `new-note` scaffolds by sentinel substitution, checked under Node. They create `PREFIX - ULID - slug` and the next `chunk_id` inside Obsidian.
   - **Obsidian setup.** `init` installs and configures Templater from a release pinned by sha256. The trigger on file creation stays a per-device choice of the user.
-  - **Edits reach SQLite.** An edited SRC re-syncs its bibliography and the citations that depend on it. The manual graph is derived in a second pass, and a removed link removes its edge. Moved notes follow their file, and deleted ones are reported or pruned (`--prune`).
+  - **Edits reach SQLite.** An edited SRC re-syncs its bibliography and the citations that depend on it. The manual graph is derived in a second pass, and a removed link removes its edge. Moved notes follow their file. A missing file deletes the row (#497); `--prune` no longer decides, and `--undelete` restores the body for 24 h.
 - **Link**: [`ADR-066-obsidian-offline-authoring.md`](./generated/MANUAL/ADR-066-obsidian-offline-authoring.md)
 
 ---
@@ -709,7 +736,7 @@
 
 | Category | Count |
 |----------|-------|
-| **Total ADRs** | 72 |
+| **Total ADRs** | 75 |
 | **Accepted** | 71 |
 | **Needs Input** | 0 |
 | **Modules Covered** | 13 |
@@ -718,11 +745,17 @@ The counts in this file are pinned to `docs/adrs/generated/` by `tests/test_docs
 
 ---
 
+## Status Update (2026-12-08, hub bootstrap)
+
+✅ **ADR-072:** `GET /sync/bootstrap` and `zettel db-sync --from-hub` install the hub's database, Chroma directory and vault. The epoch stays the hub's. The command does not rebuild Chroma (#500).
+
+---
+
 ## Status Update (2026-12-02, vault sync)
 
 ✅ Addenda for bidirectional Syncthing vault synchronization and auto-sync (epic #457):
 - **ADR-023:** `VaultWatcher` (`zettel/vault_watch.py`) polls `vault/` while idle, debounces external edits, defers on `data/zettel.lock` without busy-polling (`retry_wait=2.0`), queues `sync` on the single worker, and resets its baseline on `sync`/`restore` completion (#459).
-- **ADR-066:** synchronization is restricted to `vault/` (never `data/`); `is_sync_artifact` and `.stversions/` exclusions protect readers and `init --reset`, and `find_sync_conflicts` surfaces `.sync-conflict-*` files in `zettel doctor` (#458, #460). The sidecar is the Compose profile `syncthing` (`COMPOSE_PROFILES=syncthing` on Coolify). The Coolify GUI is `https://sync-zettel.ricmed.dev` via the proxy (Domains suffix `:8384` is the container port) only after the GUI password is set through the loopback tunnel; host port 8384 stays on loopback and sync stays on `22000` (#463).
+- **ADR-066:** synchronization is restricted to `vault/` (never `data/`); `is_sync_artifact` and `.stversions/` exclusions protect readers and `init --reset`, and `find_sync_conflicts` surfaces `.sync-conflict-*` files in `zettel doctor` (#458, #460). The Syncthing sidecar was removed (#498). Other vault files travel by hash.
 
 ---
 

@@ -14,6 +14,8 @@ from zettel.web.hardening import (
     MCP_BODY_BYTES,
     RESTORE_BODY_BYTES,
     RESTORE_UPLOAD_PATH,
+    SYNC_BODY_BYTES,
+    SYNC_PUSH_PATH,
     BodyLimit,
 )
 
@@ -99,7 +101,7 @@ def test_body_over_the_limit_is_refused_before_it_is_read():
 
 
 def test_restore_upload_is_the_only_route_above_26_mb():
-    """A body over 26 MB is refused everywhere except the restore route, which stops at 10 GiB."""
+    """A body over 26 MB is refused except restore (10 GiB) and /sync/push (512 MiB)."""
     from zettel.backup.archive import MAX_UNCOMPRESSED_BYTES
 
     assert RESTORE_BODY_BYTES == MAX_UNCOMPRESSED_BYTES
@@ -113,6 +115,12 @@ def test_restore_upload_is_the_only_route_above_26_mb():
     over = {"content-length": str(MAX_BODY_BYTES + 1)}
     assert _call(limited, over) == (413, 0)
     assert _call(limited, over, path=RESTORE_UPLOAD_PATH) == (200, 1)
+    assert _call(limited, over, path=SYNC_PUSH_PATH) == (200, 1)
+    assert _call(limited, over, path="/sync/blob/" + ("a" * 64)) == (200, 1)
+    assert _call(limited, {"content-length": str(SYNC_BODY_BYTES + 1)}, path=SYNC_PUSH_PATH) == (
+        413,
+        0,
+    )
     huge = {"content-length": str(RESTORE_BODY_BYTES + 1)}
     assert _call(limited, huge, path=RESTORE_UPLOAD_PATH) == (413, 0)
     assert _call(limited, {"transfer-encoding": "chunked"}, path=RESTORE_UPLOAD_PATH)[0] == 411

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+import sqlite3
 import threading
 import time
 import traceback
@@ -166,6 +167,10 @@ class JobContext:
             from zettel.index import VectorIndex, index_kwargs
 
             self._idx = VectorIndex(**index_kwargs(self.cfg))
+            # Test doubles stand in for VectorIndex and do not store vectors.
+            attach = getattr(self._idx, "attach_state", None)
+            if callable(attach):
+                attach(self.db)
         return self._idx
 
 
@@ -540,6 +545,9 @@ def _op_article(ctx: JobContext) -> dict[str, Any]:
         owned = StateDB(cfg.state_db_path)
         try:
             idx = VectorIndex(**index_kwargs(cfg))
+            attach = getattr(idx, "attach_state", None)
+            if callable(attach):
+                attach(owned)
         except Exception:
             owned.close()
             raise
@@ -619,6 +627,8 @@ class ConfigCache:
 _IDLE_WAKE_SECONDS = 30.0
 # How often a queued job checks again whether the CLI released the lock.
 _LOCK_RETRY_SECONDS = 2.0
+# Periodic idle WAL truncation interval to keep state.db-wal bounded.
+_WAL_CHECKPOINT_INTERVAL_SECONDS = 600.0
 
 
 class WebWorker:
@@ -634,6 +644,8 @@ class WebWorker:
         self._parked_since: dict[str, float] = {}
         self._clock = clock
         self._watcher = VaultWatcher(clock=clock)
+        self._last_replicate: float | None = None
+        self._last_wal_checkpoint: float = self._clock()
         self._files_lock = threading.Lock()
         # Passphrase file and optional upload, keyed by job, never written to SQLite.
         self._pending: dict[str, tuple[Path, Path | None]] = {}
@@ -788,26 +800,82 @@ class WebWorker:
                 self._wake.wait(timeout=_LOCK_RETRY_SECONDS)
                 continue
             try:
-                self._execute(job["job_id"])
+                self._execute(job["job_id"], lock=lock)
             finally:
                 lock.release()
 
     def _idle_wait_seconds(self) -> float:
-        web = self.config.get().web
-        return self._watcher.next_wait(
-            interval=web.auto_sync_interval_seconds,
-            debounce=web.auto_sync_debounce_seconds,
+        from zettel.db_sync.replica import effective_interval_seconds
+
+        cfg = self.config.get()
+        wait = self._watcher.next_wait(
+            interval=float(cfg.web.auto_sync_interval_seconds),
+            debounce=cfg.web.auto_sync_debounce_seconds,
             default=_IDLE_WAKE_SECONDS,
             retry_wait=_LOCK_RETRY_SECONDS,
         )
+        if cfg.sync.role == "replica":
+            rep_interval = effective_interval_seconds(cfg)
+            if rep_interval > 0:
+                if self._last_replicate is None:
+                    rep_wait = min(wait, rep_interval)
+                else:
+                    rep_wait = max(0.05, rep_interval - (self._clock() - self._last_replicate))
+                wait = min(wait, rep_wait)
+        return wait
+
+    def _maybe_replicate(self, cfg) -> None:
+        """Pull the hub after ``interval`` since the previous round finished."""
+        if cfg.sync.role != "replica":
+            return
+        from zettel.db_sync.replica import effective_interval_seconds, replicate_once
+
+        interval = effective_interval_seconds(cfg)
+        if interval <= 0:
+            return
+        now = self._clock()
+        if self._last_replicate is not None and (now - self._last_replicate) < interval:
+            return
+        db = self._db()
+        try:
+            replicate_once(cfg, db)
+        except Exception:
+            logger.exception("Sync com o hub falhou; a replica continua replica")
+        finally:
+            db.close()
+            self._last_replicate = self._clock()
+
+    def _maybe_checkpoint_wal(self, cfg) -> None:
+        """Best-effort idle WAL truncation so ``state.db-wal`` stays bounded."""
+        now = self._clock()
+        if now - self._last_wal_checkpoint < _WAL_CHECKPOINT_INTERVAL_SECONDS:
+            return
+        from zettel.oplock import lock_holder, lock_path
+
+        if lock_holder(lock_path(cfg)) is not None:
+            return
+        self._last_wal_checkpoint = now
+        db = self._db()
+        try:
+            db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.OperationalError:
+            logger.debug("Checkpoint ocioso do WAL ignorado por contencao", exc_info=True)
+        finally:
+            db.close()
+
+    def note_vault_writes(self, vault_path: Path, paths: set[str]) -> None:
+        """A push just wrote these files. The watcher must not treat them as edits."""
+        self._watcher.note_own_writes(vault_path, paths)
 
     def _maybe_enqueue_auto_sync(self) -> bool:
         cfg = self.config.get()
-        interval = cfg.web.auto_sync_interval_seconds
-        debounce = cfg.web.auto_sync_debounce_seconds
-        if interval <= 0:
+        self._maybe_replicate(cfg)
+        self._maybe_checkpoint_wal(cfg)
+        watch_interval = float(cfg.web.auto_sync_interval_seconds)
+        if watch_interval <= 0:
             return False
-        if not self._watcher.check(cfg.vault_path, interval=interval, debounce=debounce):
+        debounce = cfg.web.auto_sync_debounce_seconds
+        if not self._watcher.check(cfg.vault_path, interval=watch_interval, debounce=debounce):
             return False
         from zettel.oplock import lock_holder, lock_path
 
@@ -853,7 +921,7 @@ class WebWorker:
             db.close()
         return released
 
-    def _execute(self, job_id: str) -> None:
+    def _execute(self, job_id: str, lock: Any = None) -> None:
         # A private copy: a long job never sees a config edited halfway through.
         cfg = self.config.get().model_copy(deep=True)
         db = StateDB(cfg.state_db_path)
@@ -871,6 +939,9 @@ class WebWorker:
         run_link = current_web_job.set(job_id)
         pre_sync_snapshot = snapshot_vault(cfg.vault_path) if operation == "sync" else None
         result: dict[str, Any] | None = None
+        succeeded = False
+        final_update: dict[str, Any] | None = None
+        final_event: tuple[str, str] | None = None
         try:
             progress.emit(ProgressEvent("starting", f"Iniciando {operation}."))
             from zettel.config import env_file_path
@@ -889,39 +960,37 @@ class WebWorker:
                 publish_download=lambda path, job=job_id: self._store_download(job, path),
                 forget_session=self.forget_session,
             )
-            db.update_web_job(
-                job_id,
-                state="succeeded",
-                phase="completed",
-                message="Operação concluída.",
-                result=result or {},
-                finished=True,
-            )
-            db.add_web_job_event(job_id, "completed", message="Operação concluída.")
+            succeeded = True
+            final_update = {
+                "state": "succeeded",
+                "phase": "completed",
+                "message": "Operação concluída.",
+                "result": result or {},
+                "finished": True,
+            }
+            final_event = ("completed", "Operação concluída.")
         except JobParked as parked:
             self._parked_since[job_id] = self._clock()
-            db.update_web_job(
-                job_id,
-                state="awaiting_input",
-                phase=parked.phase,
-                message=parked.message,
-                result=parked.result,
-            )
-            db.add_web_job_event(job_id, parked.phase, message=parked.message)
+            final_update = {
+                "state": "awaiting_input",
+                "phase": parked.phase,
+                "message": parked.message,
+                "result": parked.result,
+            }
+            final_event = (parked.phase, parked.message)
         except (UserFacingError, LLMUnavailableError) as exc:
             logger.warning("Trabalho web %s falhou: %s", job_id, exc)
             message = safe_error(exc)
-            payload = getattr(exc, "result", None)
-            db.update_web_job(
-                job_id,
-                state="failed",
-                phase="failed",
-                message=message,
-                result=payload if isinstance(payload, dict) else None,
-                error_message=message,
-                finished=True,
-            )
-            db.add_web_job_event(job_id, "failed", message=message)
+            err_payload = getattr(exc, "result", None)
+            final_update = {
+                "state": "failed",
+                "phase": "failed",
+                "message": message,
+                "result": err_payload if isinstance(err_payload, dict) else None,
+                "error_message": message,
+                "finished": True,
+            }
+            final_event = ("failed", message)
         except Exception as exc:  # worker must survive a failed job
             ref = secrets.token_hex(4)
             logger.error(
@@ -932,47 +1001,57 @@ class WebWorker:
                 traceback.format_exc(),
             )
             message = safe_error(exc, ref=ref)
-            db.update_web_job(
-                job_id,
-                state="failed",
-                phase="failed",
-                message=message,
-                error_message=message,
-                finished=True,
-            )
-            db.add_web_job_event(job_id, "failed", message=message)
+            final_update = {
+                "state": "failed",
+                "phase": "failed",
+                "message": message,
+                "error_message": message,
+                "finished": True,
+            }
+            final_event = ("failed", message)
         finally:
             current_web_job.reset(run_link)
-            succeeded = (db.get_web_job(job_id) or {}).get("state") == "succeeded"
             from zettel.harvester.prepared import remove_preparation
 
             try:
+                if final_event is not None:
+                    db.add_web_job_event(job_id, final_event[0], message=final_event[1])
                 for unusable_id in db.discard_unavailable_web_harvest_reviews():
                     try:
                         remove_preparation(cfg, unusable_id)
                     except OSError:
                         logger.warning("Não foi possível limpar a preparação %s", unusable_id)
-            finally:
-                db.close()
-            for path in (phrase_path, archive_path):
-                if path is not None:
-                    path.unlink(missing_ok=True)
-            if succeeded and operation == "sync":
-                from zettel.vault_watch import absorb_sync_writes
+                for path in (phrase_path, archive_path):
+                    if path is not None:
+                        path.unlink(missing_ok=True)
+                if succeeded and operation == "sync":
+                    from zettel.vault_watch import absorb_sync_writes
 
-                written = set((result or {}).get("vault_writes") or [])
-                post_sync = snapshot_vault(cfg.vault_path)
-                self._watcher.reset(
-                    cfg.vault_path,
-                    baseline=absorb_sync_writes(pre_sync_snapshot or {}, post_sync, written),
-                )
-            elif succeeded and operation == "restore":
-                self._watcher.reset(cfg.vault_path)
-            if succeeded and operation == "harvest" and payload.get("review_id"):
+                    written = set((result or {}).get("vault_writes") or [])
+                    post_sync = snapshot_vault(cfg.vault_path)
+                    self._watcher.reset(
+                        cfg.vault_path,
+                        baseline=absorb_sync_writes(pre_sync_snapshot or {}, post_sync, written),
+                    )
+                elif succeeded and operation == "restore":
+                    self._watcher.reset(cfg.vault_path)
+                if succeeded and operation == "harvest" and payload.get("review_id"):
+                    try:
+                        remove_preparation(cfg, payload["review_id"])
+                    except OSError:
+                        logger.warning(
+                            "Não foi possível limpar a preparação %s", payload["review_id"]
+                        )
+            finally:
                 try:
-                    remove_preparation(cfg, payload["review_id"])
-                except OSError:
-                    logger.warning("Não foi possível limpar a preparação %s", payload["review_id"])
+                    # Release the OS lock before exposing the terminal state so a
+                    # caller polling /api/jobs/{id} never hits 409 on its next POST.
+                    if lock is not None:
+                        lock.release()
+                    if final_update is not None:
+                        db.update_web_job(job_id, **final_update)
+                finally:
+                    db.close()
 
     @staticmethod
     def _dispatch(
@@ -1007,7 +1086,22 @@ class WebWorker:
             publish_download=publish_download,
             forget_session=forget_session,
         )
-        return handler(ctx)
+        try:
+            return handler(ctx)
+        finally:
+            _close_index(ctx)
+
+
+def _close_index(ctx: JobContext) -> None:
+    """Release Chroma. Dropping the object keeps the process-wide client open."""
+    opened = ctx._idx
+    close = getattr(opened, "close", None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception:
+        logger.exception("nao fechou o indice do job %s", ctx.job_id)
 
 
 def _op_retry_chunks(ctx: JobContext) -> dict[str, Any]:
@@ -1728,6 +1822,10 @@ class WebApplication:
 
     def db(self) -> StateDB:
         return StateDB(self.cfg.state_db_path)
+
+    def note_vault_writes(self, paths: set[str]) -> None:
+        """Record files a sync push just wrote so the watcher does not enqueue sync."""
+        self.worker.note_vault_writes(self.cfg.vault_path, paths)
 
     def submit(self, operation: str, payload: dict[str, Any]) -> str | None:
         return self.worker.submit(operation, payload)

@@ -304,89 +304,122 @@ def generate_summaries(
 
     run_id = db.start_run("summarize")
     begin_run(run_id)
+    run_status = "completed"
+    granted: list[str] | None = None
+    allowed: set[str] | None = None
+    if cfg.sync.role != "autonomous":
+        from zettel.db_sync.lease import take_lease
 
-    for src in sources:
-        sid = src["source_id"]
-        chapters = db.get_chapters_for_source(sid)
-        if not chapters:
-            outcome.skipped.append(f"{src['citekey']}: sem capitulos (rode harvest antes)")
-            continue
+        stale: list[str] = []
+        for src in sources:
+            for chapter in db.get_chapters_for_source(src["source_id"]):
+                fresh = (
+                    chapter.get("summary")
+                    and chapter.get("summary_checksum") == chapter["chapter_checksum"]
+                )
+                if not fresh:
+                    stale.append(chapter["chapter_id"])
+        granted = take_lease(cfg, db, "summarize", stale)
+        if granted is not None:
+            allowed = set(granted)
 
-        outcome.source_ids.append(sid)
-        set_source(sid)
-        failed_chapters: list[str] = []
-        for chapter in chapters:
-            fresh = (
-                chapter.get("summary")
-                and chapter.get("summary_checksum") == chapter["chapter_checksum"]
-            )
-            if fresh:
-                outcome.chapters_skipped += 1
+    try:
+        for src in sources:
+            sid = src["source_id"]
+            chapters = db.get_chapters_for_source(sid)
+            if not chapters:
+                outcome.skipped.append(f"{src['citekey']}: sem capitulos (rode harvest antes)")
                 continue
 
-            text = chapter_text_for_summary(db, chapter["chapter_id"])
-            if not text.strip():
-                outcome.chapters_skipped += 1
-                logger.debug("Capitulo sem texto persistido: %s", chapter["chapter_id"])
-                continue
+            outcome.source_ids.append(sid)
+            set_source(sid)
+            failed_chapters: list[str] = []
+            blocked = False
+            for chapter in chapters:
+                fresh = (
+                    chapter.get("summary")
+                    and chapter.get("summary_checksum") == chapter["chapter_checksum"]
+                )
+                if fresh:
+                    outcome.chapters_skipped += 1
+                    continue
+                if allowed is not None and chapter["chapter_id"] not in allowed:
+                    blocked = True
+                    outcome.chapters_skipped += 1
+                    continue
 
-            report(
-                progress,
-                "summarize",
-                f"Resumindo capitulo: {chapter.get('title') or chapter['chapter_id']}",
-                current_item=chapter["chapter_id"],
-            )
-            output = _summarize_chapter_text(
-                cfg,
-                db,
-                src["title"],
-                chapter["chapter_id"],
-                chapter.get("title") or "",
-                text,
-                outcome,
-            )
-            if output is None:
-                failed_chapters.append(chapter.get("title") or chapter["chapter_id"])
-                continue
-            topics = [t.strip() for t in output.key_topics if t.strip()][: cfg.summarize.max_topics]
-            db.update_chapter_summary(
-                chapter["chapter_id"],
-                output.summary.strip(),
-                topics,
-                chapter["chapter_checksum"],
-                cfg.llm.summarize.model,
-                now_utc_iso(),
-            )
-            idx.upsert_chapter_summary(
-                chapter["chapter_id"],
-                chapter_summary_document(chapter.get("title") or "", output.summary, topics),
-                chapter_summary_metadata(chapter, src),
-            )
-            outcome.chapters_summarized += 1
+                text = chapter_text_for_summary(db, chapter["chapter_id"])
+                if not text.strip():
+                    outcome.chapters_skipped += 1
+                    logger.debug("Capitulo sem texto persistido: %s", chapter["chapter_id"])
+                    continue
 
-        if failed_chapters:
-            # The reduce would describe the source without these chapters and
-            # be paid again once they are summarized.
-            outcome.skipped.extend(
-                f"{src['citekey']}: resposta invalida no resumo do capitulo '{title}' "
-                "(guardada em llm_failures); rode `zettel summarize` de novo"
-                for title in failed_chapters
-            )
-            outcome.skipped.append(
-                f"{src['citekey']}: resumo geral adiado ate todos os capitulos terem resumo"
-            )
-        else:
-            _summarize_source(cfg, db, src, outcome)
-        refresh_chapter_map(cfg, db, sid)
+                report(
+                    progress,
+                    "summarize",
+                    f"Resumindo capitulo: {chapter.get('title') or chapter['chapter_id']}",
+                    current_item=chapter["chapter_id"],
+                )
+                output = _summarize_chapter_text(
+                    cfg,
+                    db,
+                    src["title"],
+                    chapter["chapter_id"],
+                    chapter.get("title") or "",
+                    text,
+                    outcome,
+                )
+                if output is None:
+                    failed_chapters.append(chapter.get("title") or chapter["chapter_id"])
+                    continue
+                topics = [t.strip() for t in output.key_topics if t.strip()][
+                    : cfg.summarize.max_topics
+                ]
+                db.update_chapter_summary(
+                    chapter["chapter_id"],
+                    output.summary.strip(),
+                    topics,
+                    chapter["chapter_checksum"],
+                    cfg.llm.summarize.model,
+                    now_utc_iso(),
+                )
+                idx.upsert_chapter_summary(
+                    chapter["chapter_id"],
+                    chapter_summary_document(chapter.get("title") or "", output.summary, topics),
+                    chapter_summary_metadata(chapter, src),
+                )
+                outcome.chapters_summarized += 1
 
-    set_source(None)
-    tracker = get_tracker()
-    if tracker:
-        for sid in tracker.sources_touched():
-            db.add_source_usage(sid, tracker.summary_for_source(sid).as_dict())
-            sync_source_costs_to_vault(cfg, db, sid)
+            if failed_chapters or blocked:
+                # The reduce would describe the source without these chapters and
+                # be paid again once they are summarized.
+                outcome.skipped.extend(
+                    f"{src['citekey']}: resposta invalida no resumo do capitulo '{title}' "
+                    "(guardada em llm_failures); rode `zettel summarize` de novo"
+                    for title in failed_chapters
+                )
+                outcome.skipped.append(
+                    f"{src['citekey']}: resumo geral adiado ate todos os capitulos terem resumo"
+                )
+            else:
+                _summarize_source(cfg, db, src, outcome)
+            refresh_chapter_map(cfg, db, sid)
 
-    finish_pipeline_run(db, run_id)
+    except Exception:
+        run_status = "failed"
+        raise
+    finally:
+        if granted:
+            from zettel.db_sync.lease import drop_lease
+
+            drop_lease(cfg, db, "summarize", granted)
+        set_source(None)
+        tracker = get_tracker()
+        if tracker:
+            for sid in tracker.sources_touched():
+                db.add_source_usage(sid, tracker.summary_for_source(sid).as_dict())
+                sync_source_costs_to_vault(cfg, db, sid)
+        finish_pipeline_run(db, run_id, run_status)
     return outcome
 
 

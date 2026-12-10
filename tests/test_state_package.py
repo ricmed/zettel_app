@@ -160,6 +160,7 @@ PUBLIC_METHODS = {
     "latest_garden_report",
     # fts
     "search_notes_fts",
+    "search_note_titles_fts",
     "search_chapter_summaries_fts",
     "rebuild_fts",
     # web + aggregates
@@ -208,6 +209,14 @@ PUBLIC_METHODS = {
     "mark_shelf_migrated",
     "shelf_migrated",
     "drop_legacy_shelf_tables",
+    # embeddings
+    "upsert_embedding",
+    "get_embedding",
+    "delete_embeddings",
+    "list_embedding_identities",
+    "count_embeddings",
+    "upsert_query_embedding",
+    "get_query_embedding",
     # connection lifecycle (db.py)
     "close",
     "reopen",

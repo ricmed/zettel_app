@@ -114,3 +114,11 @@ The format and the decision stay. `encrypt` / `decrypt` still seal and open a wh
 Restore decrypts into that temporary zip, reads the central directory and `manifest.json` only, refuses a name, a destination, a count or a size as before, and checks each SHA-256 in blocks. It writes a destination only after those checks. A bad hash or a bad tag writes nothing. Temporary files are removed in a `finally`.
 
 `create_backup` and `restore_backup` take a progress observer. The phases are retenção, snapshot, empacotamento, cifra, decifragem, conferência, gravação and rebuild. File-by-file work reports at most once every 100 files. The backup job passes `ctx.progress`, so the page updates while the archive is built. Restore still closes its SQLite connection before the file is replaced: phases before the write use a connection that is closed before it returns, and gravação and rebuild are stored once that connection is open on the restored file. The job page shows the current phase. The CLI prints the same phase.
+
+## Addendum (2026-12-06): restore rotates the sync epoch (issue #488)
+
+**Status:** Accepted amendment. `app_meta` holds `device_id` and `sync_epoch` (ULIDs). `restore` and `init --reset` mint a new epoch after the database is the one just written. That database is the source of truth. The other instance does not rebase.
+
+## Addendum (2026-12-08): the replica installs the hub in one command (#500)
+
+**Status:** Accepted amendment. `GET /sync/bootstrap` on the hub, with `ZETTEL_SYNC_TOKEN`, returns one zip: a consistent `state.db` (its current `sync_epoch` unchanged), the `chroma/` directory as stored, and the vault folders. `zettel db-sync --from-hub` on the replica checks the SHA-256 and the embedding identity, then replaces those files. It does not rotate the epoch and does not rebuild Chroma. Exit 0 only when the installed epoch matches the hub and the replica's doctor rows pass. Litestream is not part of this path.

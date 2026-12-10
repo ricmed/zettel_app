@@ -63,6 +63,7 @@ O `run-all` encadeia `harvest → extract → review → summarize → connect �
 | [`status`](#status) | Estatísticas do pipeline |
 | [`doctor`](#doctor) | Diagnóstico de configuração e dependências |
 | [`db-report`](#db-report) | Tamanho e conteúdo de `state.db` e Chroma |
+| [`db-sync`](#db-sync) | Época do banco; `--from-hub` instala o banco, o Chroma e o vault da VPS |
 | [`run-all`](#run-all) | Pipeline completo |
 
 Todos aceitam `--config` / `-c` para apontar um YAML alternativo.
@@ -552,7 +553,8 @@ python -m zettel sync-manual --rebuild-graph
 | Flag | Efeito |
 |---|---|
 | `--rebuild-graph` | Antes do sync, re-deriva as arestas `related` com `origin=manual` a partir dos wikilinks no corpo de **todas** as notas já persistidas no SQLite. Remove as arestas manuais cujo link saiu do corpo. |
-| `--prune` | Remove do SQLite, do Chroma e do grafo as notas e MOCs **manuais** cujo arquivo foi apagado do vault. Notas do pipeline só são relatadas (`rebuild` as reescreve). |
+| `--prune` | Não decide mais. Apagar o arquivo já remove a nota ou o MOC no próximo `sync-manual`, seja manual ou do pipeline. A flag fica para quem já a passa. |
+| `--undelete` | Regrava, dentro de `sync.undelete_hours` (24 h), o texto das notas apagadas nesse prazo e segue o sync. |
 | `--yes` / `-y` | Confirma reprocessamento se o embedding mudou. |
 
 Veja [notas-manuais.md](notas-manuais.md).
@@ -735,6 +737,21 @@ O comando recusa o pacote (caminho absoluto, `..`, mais de 100.000 membros ou ma
 Os membros são gravados por cima dos caminhos correspondentes. Em seguida, os `.md` que o banco tem e o disco não tem são recriados. Essa etapa não sobrescreve arquivo que já existe, inclusive nota manual.
 
 Se o backup não trouxe o Chroma, o comando avisa para rodar `zettel reindex --force` (ou apagar o diretório Chroma antes de um `zettel reindex`) e não roda o reindex. Sem `--force`, um Chroma que já estava no disco continua devolvendo vetores que o SQLite restaurado não tem.
+
+O restore troca `sync_epoch`. Quem restaurou passa a ser a fonte da verdade. A outra instância não faz rebase: `zettel db-sync --from-hub` baixa o banco, o Chroma e o vault do hub e conserva a época de lá.
+
+---
+
+## `db-sync`
+
+```bash
+python -m zettel db-sync
+python -m zettel db-sync --from-hub
+```
+
+Sem flag, imprime `device_id` e `sync_epoch`. `--from-hub` só roda na réplica: baixa `GET /sync/bootstrap` com `ZETTEL_SYNC_TOKEN`, confere o pacote e substitui o `state.db`, o Chroma e os arquivos do vault que vieram nele. A época fica a do hub. Não chama o provedor de embedding. Código 0 é a frase `Igual ao hub`. Token, rede ou modelo diferente saem com código 1 e o banco local permanece.
+
+`init --reset` e `restore` geram uma época nova. `--from-hub` não gera outra.
 
 ---
 

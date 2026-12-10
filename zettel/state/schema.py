@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS sources (
     -- CREATE TABLE IF NOT EXISTS não altera a tabela que já existe: um banco
     -- antigo ganha a coluna em StateDB._ensure_retention_columns.
     card_body            TEXT,
+    -- SHA-256 do card_body e do lit_body. A mescla quieta compara isto com
+    -- sync_file_bases.base_sha e não carrega o texto. Banco antigo: retenção.
+    card_sha             TEXT,
+    lit_sha              TEXT,
+    -- Caminho no vault da ficha e do indice. O texto viaja na coluna; o arquivo
+    -- e materializado a partir daqui quando sync.carry_note_bodies esta ligado.
+    card_path            TEXT,
+    lit_path             TEXT,
     origin               TEXT NOT NULL DEFAULT 'pipeline',
     document_type        TEXT,
     bibliography_json    TEXT,
@@ -144,6 +152,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     literature_id             TEXT,
     -- Markdown integral da LIT granular. Banco antigo: _ensure_retention_columns.
     literature_body           TEXT,
+    -- SHA-256 de literature_body. A mescla quieta não carrega o texto quando
+    -- ele bate com sync_file_bases.base_sha. Banco antigo: retenção.
+    literature_sha            TEXT,
     review_confidence         REAL,
     summary_json              TEXT,
     llm_prompt1_hash          TEXT,
@@ -241,6 +252,56 @@ CREATE TABLE IF NOT EXISTS assets (
     FOREIGN KEY (source_id) REFERENCES sources(source_id)
 );
 
+-- Bytes das imagens, enderecados pelo hash. O arquivo em 90_Assets e so a copia.
+CREATE TABLE IF NOT EXISTS asset_blobs (
+    image_checksum TEXT PRIMARY KEY,
+    content        BLOB NOT NULL,
+    ext            TEXT NOT NULL DEFAULT ''
+);
+
+-- Base local da mescla em tres vias. Nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_file_bases (
+    path      TEXT PRIMARY KEY,
+    base_text TEXT NOT NULL,
+    base_sha  TEXT NOT NULL,
+    -- Stat da última leitura. Um push com o mesmo par não relê o arquivo.
+    mtime_ns  INTEGER,
+    size      INTEGER
+);
+
+-- Resto do vault por hash. O byte fica em cache_path/sync-blobs, nao nesta tabela.
+CREATE TABLE IF NOT EXISTS vault_files (
+    path   TEXT PRIMARY KEY,
+    sha256 TEXT NOT NULL
+);
+
+-- Hashes de vault_files ja confirmados pelo hub atual. Nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_published_blobs (
+    upstream_url TEXT NOT NULL,
+    sync_epoch   TEXT NOT NULL,
+    sha256       TEXT NOT NULL,
+    PRIMARY KEY (upstream_url, sync_epoch, sha256)
+);
+
+-- Stat local dos arquivos binarios/hash (vault_files e 90_Assets). Nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_blob_stats (
+    path     TEXT PRIMARY KEY,
+    sha256   TEXT NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    size     INTEGER NOT NULL
+);
+
+-- Delete feito no Obsidian. O corpo dura undelete_hours. O marcador fica ate o par confirmar.
+CREATE TABLE IF NOT EXISTS sync_tombstones (
+    kind       TEXT NOT NULL,
+    item_id    TEXT NOT NULL,
+    path       TEXT NOT NULL DEFAULT '',
+    body       TEXT NOT NULL DEFAULT '',
+    deleted_at TEXT NOT NULL,
+    acked      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, item_id)
+);
+
 CREATE TABLE IF NOT EXISTS llm_cache (
     call_checksum TEXT PRIMARY KEY,
     request_json  TEXT NOT NULL,
@@ -280,6 +341,7 @@ CREATE TABLE IF NOT EXISTS note_connections (
     prompt_checksum TEXT NOT NULL DEFAULT '',
     model           TEXT NOT NULL DEFAULT '',
     run_id          INTEGER,
+    run_uid         TEXT,
     status          TEXT NOT NULL DEFAULT 'accepted',
     created_at     TEXT NOT NULL,
     PRIMARY KEY (source_note_id, target_note_id, relation_type)
@@ -318,7 +380,10 @@ CREATE TABLE IF NOT EXISTS runs (
     llm_calls           INTEGER NOT NULL DEFAULT 0,
     cache_hits          INTEGER NOT NULL DEFAULT 0,
     prompt_cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
-    prompt_cache_write_tokens  INTEGER NOT NULL DEFAULT 0
+    prompt_cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
+    -- ULID global. run_id continua local (web_job_runs). Banco antigo ganha
+    -- a coluna em StateDB._ensure_run_uid.
+    run_uid             TEXT
 );
 
 -- What one run spent per (kind, provider, model): llm | embed | decision.
@@ -336,6 +401,7 @@ CREATE TABLE IF NOT EXISTS run_usage (
     cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
     tokens_embedding    INTEGER NOT NULL DEFAULT 0,
     cost_usd            REAL NOT NULL DEFAULT 0,
+    run_uid             TEXT,
     PRIMARY KEY (run_id, kind, provider, model)
 );
 
@@ -344,7 +410,8 @@ CREATE TABLE IF NOT EXISTS garden_reports (
     run_id      INTEGER PRIMARY KEY REFERENCES runs(run_id) ON DELETE CASCADE,
     pipeline    TEXT NOT NULL,
     report_json TEXT NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    run_uid     TEXT
 );
 
 CREATE TABLE IF NOT EXISTS web_jobs (
@@ -454,11 +521,38 @@ CREATE TABLE IF NOT EXISTS review_events (
     review_confidence  REAL,
     surface            TEXT NOT NULL,
     run_id             INTEGER,
+    run_uid            TEXT,
     snapshot_json      TEXT NOT NULL,
     created_at         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_review_events_source ON review_events(source_id);
 CREATE INDEX IF NOT EXISTS idx_review_events_chunk ON review_events(chunk_id);
+
+-- Vetor float32 (little-endian) por item do Chroma. CREATE TABLE IF NOT EXISTS
+-- cria a tabela num state.db que já existe, sem init --reset. O Chroma é
+-- derivado: run_reindex relê estas linhas e não chama o provedor (ADR-005).
+CREATE TABLE IF NOT EXISTS embeddings (
+    collection            TEXT NOT NULL,
+    item_id               TEXT NOT NULL,
+    embedding_input_hash  TEXT NOT NULL,
+    provider              TEXT NOT NULL,
+    model                 TEXT NOT NULL,
+    dimensions            INTEGER NOT NULL,
+    vector                BLOB NOT NULL,
+    updated_at            TEXT NOT NULL,
+    PRIMARY KEY (collection, item_id)
+);
+
+-- Vetor de uma pergunta ja embutida nesta maquina. Nao sincroniza: e cache local
+-- para repetir a busca densa quando o provedor nao responde.
+CREATE TABLE IF NOT EXISTS query_embeddings (
+    query_hash  TEXT PRIMARY KEY,
+    provider    TEXT NOT NULL,
+    model       TEXT NOT NULL,
+    dimensions  INTEGER NOT NULL,
+    vector      BLOB NOT NULL,
+    updated_at  TEXT NOT NULL
+);
 
 -- Marcador da migração da estante. A abertura do StateDB só derruba as tabelas
 -- antigas da estante depois que este marcador existe (a migração é quem o grava
@@ -486,15 +580,37 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     FOREIGN KEY (thread_id) REFERENCES chat_threads(thread_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, message_id);
+
+-- Reservas das filas de LLM. So o hub decide; a tabela nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_leases (
+    phase      TEXT NOT NULL,
+    item_id    TEXT NOT NULL,
+    holder     TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (phase, item_id)
+);
 """
 
 # Added to an existing database on open. Declarations match SCHEMA_SQL.
 # ``projects`` is a new table and arrives through CREATE TABLE IF NOT EXISTS.
 RETENTION_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
-    "sources": (("card_body", "TEXT"),),
-    "chunks": (("literature_body", "TEXT"),),
+    "sources": (
+        ("card_body", "TEXT"),
+        ("card_path", "TEXT"),
+        ("lit_path", "TEXT"),
+        ("card_sha", "TEXT"),
+        ("lit_sha", "TEXT"),
+    ),
+    "chunks": (
+        ("literature_body", "TEXT"),
+        ("literature_sha", "TEXT"),
+    ),
     "notes": (("file_checksum", "TEXT"),),
     "mocs": (("file_checksum", "TEXT"),),
+    "sync_file_bases": (
+        ("mtime_ns", "INTEGER"),
+        ("size", "INTEGER"),
+    ),
 }
 
 # Added to an existing ``sources`` table on open. Declarations match SCHEMA_SQL.
