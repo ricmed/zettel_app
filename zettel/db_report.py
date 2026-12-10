@@ -3,7 +3,7 @@
 ``zettel status`` answers what is in the pipeline queue. This module answers
 how much each store occupies and what is inside it — no LLM, no embeddings,
 no writes to either store (the Chroma client is opened only to call
-``collection.count()``).
+``collection.count()`` and closed before the function returns).
 """
 
 from __future__ import annotations
@@ -301,19 +301,22 @@ def _inspect_chroma_collections(
         logger.debug("Nao foi possivel abrir Chroma em %s: %s", chroma_path, exc)
         return (), str(exc), identity
 
-    listed: set[str] = set()
     try:
-        listed = {col.name for col in client.list_collections()}
-    except Exception:
-        listed = set()
+        listed: set[str] = set()
+        try:
+            listed = {col.name for col in client.list_collections()}
+        except Exception:
+            listed = set()
 
-    stats: list[CollectionStat] = []
-    for name in _ALL_COLLECTIONS:
-        stats.append(_collection_stat(client, name, listed))
-    extras = sorted(listed.difference(_ALL_COLLECTIONS))
-    for name in extras:
-        stats.append(_collection_stat(client, name, listed))
-    return tuple(stats), None, identity
+        stats: list[CollectionStat] = []
+        for name in _ALL_COLLECTIONS:
+            stats.append(_collection_stat(client, name, listed))
+        extras = sorted(listed.difference(_ALL_COLLECTIONS))
+        for name in extras:
+            stats.append(_collection_stat(client, name, listed))
+        return tuple(stats), None, identity
+    finally:
+        client.close()
 
 
 def _collection_stat(client: Any, name: str, listed: set[str]) -> CollectionStat:

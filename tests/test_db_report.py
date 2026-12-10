@@ -156,3 +156,28 @@ def test_collect_db_report_combines_state_and_chroma_disk(tmp_path: Path):
     assert report.chroma.dir_total_bytes >= sqlite_size + 48
     assert report.chroma.hnsw_bytes >= 48
     assert any(seg.bytes >= 48 for seg in report.chroma.segments)
+
+
+def test_collect_db_report_closes_the_chroma_client(tmp_path: Path, token_hash_embedding: str):
+    """The report opens Chroma only to count; the process-wide System must not stay."""
+    from chromadb.api.shared_system_client import SharedSystemClient
+    from zettel.index import VectorIndex
+
+    path = tmp_path / "chroma"
+    idx = VectorIndex(path, token_hash_embedding, "modelo-a")
+    idx.upsert_permanent_note("n1", "grafos de conhecimento", {"source_id": "@S"})
+    identifier = idx.client._identifier
+    idx.close()
+
+    state_path = tmp_path / "state.db"
+    database = StateDB(state_path)
+    try:
+        report = collect_db_report(
+            AppConfig(state_db_path=state_path, chroma_path=path),
+            database,
+        )
+    finally:
+        database.close()
+
+    assert report.chroma.exists
+    assert identifier not in SharedSystemClient._identifier_to_system

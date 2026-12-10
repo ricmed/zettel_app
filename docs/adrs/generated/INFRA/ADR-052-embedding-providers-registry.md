@@ -36,6 +36,10 @@ Gemini also differs from the three existing providers in two ways that matter fo
 
 Tests that need the real `VectorIndex` and Chroma used an unknown provider with `allow_fallback=True`, which hands the embedding to Chroma's default: an ONNX model downloaded (83 MB) on first use, so every fresh CI runner went to the network. The registry is also the seam for tests: the `token_hash_embedding` fixture (`tests/conftest.py`) puts a test-only entry in `_EF_BUILDERS`, built on `_LangChainChromaEF` with `normalize = True` and a deterministic token-hash `Embeddings` (`tests/fakes.py`), so the unit-norm contract above holds in tests too. The entry exists only for the test that asks for it; the production registry and the `EmbeddingConfig.provider` Literal are unchanged. The suite refuses network connections outside loopback, so `allow_fallback=True` with an embedding call now fails a test instead of downloading.
 
+## Addendum 2026-12-10 — the PersistentClient stays until close()
+
+Chroma 1.5.9 caches one `System` per store path in `SharedSystemClient` and the client has no `__del__`. Dropping the object leaves the HNSW cache in the process. That is what kept the hub's RSS up after an MCP search once `/settings` (`peek_stored_embedding_identity`) or the database report had opened the store: the tool's `close()` does not reach zero while that earlier client is still counted. `peek_stored_embedding_identity`, `_inspect_chroma_collections` and a `VectorIndex` constructor that fails after `PersistentClient` all call `close()`. `VectorIndex.close()` logs, at debug, how many systems remain. On Linux it then calls `malloc_trim(0)`: a local probe of the configured store (Chroma 71 MiB) left the system map empty and lifted RSS once, from about 115 MiB to 220 MiB, with the next two rounds flat. The pages were already free inside the process.
+
 ## References
 
 - `zettel/index.py` — `_LangChainChromaEF`, `_OllamaChromaEF`, `_GeminiChromaEF`, `_EF_BUILDERS`

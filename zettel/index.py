@@ -339,7 +339,8 @@ def peek_stored_embedding_identity(
     """Read embedding provider/model/dimensions markers from an existing Chroma store.
 
     Returns ``(None, None, None)`` when the path is missing, empty, or collections
-    have no markers yet (fresh / legacy store).
+    have no markers yet (fresh / legacy store). The client is closed before
+    return: Chroma keeps its ``System`` until ``close()``.
     """
     if not chroma_path.exists():
         return None, None, None
@@ -351,7 +352,34 @@ def peek_stored_embedding_identity(
     except Exception as e:
         logger.debug("Nao foi possivel abrir Chroma em %s: %s", chroma_path, e)
         return None, None, None
-    return _identity_from_client(client)
+    try:
+        return _identity_from_client(client)
+    finally:
+        # No __del__: dropping the client leaves the process-wide System alive.
+        client.close()
+
+
+def _release_freed_pages() -> None:
+    """Return freed glibc arenas after the Chroma system is stopped.
+
+    Three open/query/close rounds on the configured store left
+    ``SharedSystemClient`` empty and raised RSS once, on the first round
+    (about 115 MiB to 220 MiB, then flat). Python had already dropped the
+    objects. On Linux the working set stays at that high-water mark until
+    ``malloc_trim``. Windows has no equivalent in this process.
+    """
+    import gc
+    import sys
+
+    gc.collect()
+    if sys.platform == "win32":
+        return
+    import ctypes
+
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except OSError:
+        return
 
 
 def _identity_from_client(client: Any) -> tuple[str | None, str | None, int | None]:
@@ -434,7 +462,17 @@ class VectorIndex:
             path=str(chroma_path),
             settings=Settings(anonymized_telemetry=False),
         )
+        try:
+            self._open_collections(embedding_provider, embedding_model)
+        except BaseException:
+            try:
+                self.close()
+            except Exception:
+                logger.debug("Nao fechou o cliente apos falha na abertura", exc_info=True)
+            raise
 
+    def _open_collections(self, embedding_provider: str, embedding_model: str) -> None:
+        """Finish opening after the client exists. The caller closes on failure."""
         self.embedding_fn = self._build_embedding_fn(embedding_provider, embedding_model)
         # SQLite copy of every vector (ADR-005). None until ``attach_state``.
         self._state = None
@@ -444,7 +482,7 @@ class VectorIndex:
 
         stored = self.get_stored_embedding_identity()
         if not self.embedding_space_matches(stored):
-            if reset_mismatched:
+            if self.reset_mismatched:
                 logger.warning(
                     "Resetando colecoes Chroma por troca de embedding: %s -> %s",
                     _format_space_id(stored[0], stored[1], stored[2]),
@@ -482,6 +520,17 @@ class VectorIndex:
         self.chapter_summaries = None  # type: ignore[assignment]
         self.client = None  # type: ignore[assignment]
         self.embedding_fn = None  # type: ignore[assignment]
+        self._log_remaining_systems()
+        _release_freed_pages()
+
+    def _log_remaining_systems(self) -> None:
+        """How many Chroma systems this process still holds after ``close()``."""
+        try:
+            from chromadb.api.shared_system_client import SharedSystemClient
+        except ImportError:
+            return
+        remaining = len(SharedSystemClient._identifier_to_system)
+        logger.debug("Chroma depois de close(): %d sistema(s) ainda no processo", remaining)
 
     def vacuum(self) -> Path | None:
         """VACUUM ``chroma.sqlite3`` after closing the client. Returns DB path or None.
