@@ -37,6 +37,7 @@ GATED_TOOLS = frozenset(
         "avaliar_fonte",
         "registrar_leitura",
         "cadastrar_literatura",
+        "atualizar_literatura",
         "cadastrar_nota",
         "sugerir_ligacoes",
         "catalogar",
@@ -148,6 +149,26 @@ TOOL_SPECS = [
         },
     },
     {
+        "name": "atualizar_literatura",
+        "description": (
+            "Pede confirmação para atualizar uma nota de literatura manual pelo chunk_id."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "chunk_id": {"type": "string"},
+                "excerpt": {"type": "string"},
+                "page": {"type": "integer"},
+                "summary": {"type": "string"},
+                "concepts": {"type": "string"},
+                "candidate": {"type": "string"},
+                "reflection_kind": {"type": "string"},
+                "characters": {"type": "string"},
+            },
+            "required": ["chunk_id"],
+        },
+    },
+    {
         "name": "catalogar",
         "description": "Pede confirmação para um catálogo. Gasta embedding, sem LLM.",
         "parameters": {
@@ -215,6 +236,22 @@ def card_text(name: str, args: dict) -> str:
         )
     if name == "cadastrar_nota" and args.get("usar_modelo"):
         return f"Nota com modelo na fase connect, a partir de {args.get('chunk_id') or ''}."
+    if name == "atualizar_literatura":
+        fields = [
+            key
+            for key in (
+                "excerpt",
+                "page",
+                "summary",
+                "concepts",
+                "candidate",
+                "reflection_kind",
+                "characters",
+            )
+            if args.get(key) not in (None, "", [])
+        ]
+        suffix = f" ({', '.join(fields)})" if fields else ""
+        return f"Atualizar literatura {args.get('chunk_id') or ''}{suffix}"
     if name == "avaliar_fonte":
         return f"Avaliar {args.get('source_id') or ''}: {args.get('ratings') or {}}"
     if name == "catalogar":
@@ -384,6 +421,10 @@ def _gated(cfg, application, name: str, args: dict):
         from zettel.mcp.tools_write import _literatura
 
         return _literatura(cfg, **args)
+    if name == "atualizar_literatura":
+        from zettel.mcp.tools_write import _atualizar_literatura
+
+        return _atualizar_literatura(cfg, **args)
     if name == "cadastrar_nota":
         from zettel.mcp.tools_write import _nota
 

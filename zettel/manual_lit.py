@@ -26,13 +26,29 @@ from zettel.hashing import (
     short_hash,
 )
 from zettel.index import VectorIndex
-from zettel.markdown_fences import h2_section
+from zettel.markdown_fences import (
+    _H2_RE,
+    h2_section,
+    headings_outside_fences,
+    iter_fenced_spans,
+    offset_is_fenced,
+    unclosed_fence,
+)
 from zettel.note_content import thesis_from_permanent_note
 from zettel.schemas import PermanentNoteCandidate
 from zettel.state import StateDB
 from zettel.stored_path import open_stored, store_vault
 from zettel.time import now_vault_iso
-from zettel.vault import compose_note, frontmatter_json, read_managed_block
+from zettel.vault import (
+    MalformedManagedBlock,
+    compose_note,
+    frontmatter_json,
+    malformed_managed_blocks,
+    parse_frontmatter_strict,
+    read_managed_block,
+    safe_write_note,
+    upsert_managed_block,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,8 +128,8 @@ def _candidate_theses(body: str) -> list[str]:
     """
     raw = _section(body, "Candidatos a Nota Permanente")
     theses = []
-    for line in re.findall(r"^\s*-\s*\[[ xX]\]\s*(.+)$", raw, re.MULTILINE):
-        line = _SUB_SUFFIX_RE.sub("", line).strip().strip("*").strip()
+    for match in _checklist_matches_outside_fences(raw):
+        line = _SUB_SUFFIX_RE.sub("", match.group(2)).strip().strip("*").strip()
         if line:
             theses.append(line)
     return theses
@@ -346,7 +362,11 @@ def adopt_manual_literature(
     chunk_checksum = sha256_hex(normalize_text_for_hash(f"{excerpt}\n{body}"))
 
     existing = db.get_chunk(chunk_id)
-    if existing and existing.get("chunk_checksum") == chunk_checksum:
+    if (
+        existing
+        and existing.get("chunk_checksum") == chunk_checksum
+        and existing.get("page_in_book") == meta.get("page_in_book")
+    ):
         return "skipped"
 
     literature_id = meta.get("literature_id") or chunk_id
@@ -731,3 +751,247 @@ def suggest_connections_for_permanent(
 
     write_auto_connections(path, lines, vault_timezone=cfg.vault_timezone)
     return len(lines)
+
+
+# -- Updating an existing manual literature note ------------------------
+
+
+def _replace_h2_section(
+    body: str,
+    heading: str,
+    text: str,
+    *,
+    before: tuple[str, ...] = ("Backlink",),
+) -> str:
+    """Replace ``## heading`` up to the next H2 outside fences, or insert before ``before``."""
+    text = text.strip("\n")
+    marker = unclosed_fence(text)
+    if marker:
+        text = f"{text}\n{marker}"
+    matches = headings_outside_fences(_H2_RE, body)
+    for i, match in enumerate(matches):
+        if match.group(1) == heading:
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
+            tail = body[end:].lstrip("\n")
+            if tail:
+                return body[: match.end()] + f"\n\n{text}\n\n" + tail
+            return body[: match.end()] + f"\n\n{text}\n"
+    block = f"## {heading}\n\n{text}\n\n"
+    anchor = next((m for m in matches if m.group(1) in before), None)
+    if anchor is not None:
+        return body[: anchor.start()] + block + body[anchor.start() :]
+    base = body.rstrip("\n")
+    return f"{base}\n\n{block}" if base else block
+
+
+_CHECKLIST_LINE_RE = re.compile(r"^(\s*-\s*\[[ xX]\]\s*)(.+)$", re.MULTILINE)
+
+
+def _checklist_matches_outside_fences(text: str) -> list[re.Match[str]]:
+    """Checklist line matches in ``text`` outside CommonMark fenced code blocks."""
+    spans = iter_fenced_spans(text)
+    if not spans:
+        return list(_CHECKLIST_LINE_RE.finditer(text))
+    return [m for m in _CHECKLIST_LINE_RE.finditer(text) if not offset_is_fenced(m.start(), spans)]
+
+
+def _replace_first_candidate(body: str, candidate: str) -> str:
+    """Replace only the first checklist thesis in ``## Candidatos a Nota Permanente``."""
+    clean = " ".join(candidate.split())
+    matches = headings_outside_fences(_H2_RE, body)
+    for i, match in enumerate(matches):
+        if match.group(1) != "Candidatos a Nota Permanente":
+            continue
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
+        section_raw = body[match.end() : end]
+        checklist_matches = _checklist_matches_outside_fences(section_raw)
+        if checklist_matches:
+            first = checklist_matches[0]
+            updated_section = (
+                section_raw[: first.start()]
+                + f"{first.group(1)}**{clean}**"
+                + section_raw[first.end() :]
+            )
+            return body[: match.end()] + updated_section + body[end:]
+        stripped = section_raw.strip()
+        tail = body[end:].lstrip("\n")
+        if not stripped or stripped.lower() in _PLACEHOLDERS:
+            inner = f"\n\n- [ ] **{clean}**\n\n" if tail else f"\n\n- [ ] **{clean}**\n"
+            return body[: match.end()] + inner + tail
+        inner = f"\n\n- [ ] **{clean}**\n\n{stripped}\n\n"
+        return body[: match.end()] + inner + tail
+    return _replace_h2_section(
+        body,
+        "Candidatos a Nota Permanente",
+        f"- [ ] **{clean}**",
+        before=("Trecho da fonte", "Backlink"),
+    )
+
+
+def linked_note_ids_for_chunk(db: StateDB, chunk_id: str, source_id: str) -> list[str]:
+    """Permanent note ids already tied to ``chunk_id`` via concepts or manual frontmatter."""
+    seen: dict[str, None] = {}
+    for row in db.get_notes_for_chunk(chunk_id):
+        nid = str(row.get("note_id") or "")
+        if nid:
+            seen.setdefault(nid, None)
+    if source_id:
+        chunk = db.get_chunk(chunk_id)
+        for note in db.get_notes_for_source(source_id):
+            nid = str(note.get("note_id") or "")
+            if not nid or nid in seen:
+                continue
+            try:
+                note_meta = json.loads(note.get("frontmatter_json") or "{}")
+            except (json.JSONDecodeError, TypeError):
+                note_meta = {}
+            if not isinstance(note_meta, dict):
+                note_meta = {}
+            lit_ref = wikilink_target(str(note_meta.get("literature_ref") or ""))
+            if str(note_meta.get("chunk_id") or "") == chunk_id or _lit_ref_covers_chunk(
+                lit_ref, chunk
+            ):
+                seen.setdefault(nid, None)
+    return list(seen)
+
+
+def update_manual_literature(
+    cfg: AppConfig,
+    db: StateDB,
+    chunk_id: str,
+    *,
+    excerpt: str = "",
+    page: int | None = None,
+    summary: str = "",
+    concepts: list[str] | None = None,
+    candidate: str = "",
+    reflection_kind: str = "",
+    characters: list[str] | None = None,
+) -> dict[str, Any]:
+    """Partially update a hand-written granular LIT note and re-adopt it into SQLite.
+
+    Omitted or empty fields keep existing content untouched. Never modifies existing
+    permanent notes linked to the chunk. Refuses non-manual or malformed notes without
+    touching the file on disk.
+    """
+    from zettel.library.reading_mode import REFLECTIVE
+    from zettel.library.reading_notes import REFLECTION_KINDS, ReadingNoteError
+
+    chunk = db.get_chunk(chunk_id)
+    if chunk is None:
+        raise FileNotFoundError("Literatura não encontrada.")
+    raw_path = chunk.get("literature_note_path")
+    if not raw_path:
+        raise FileNotFoundError("Literatura não encontrada.")
+    path = open_stored(raw_path, cfg.vault_path) or Path(raw_path)
+    if not path.is_file():
+        raise FileNotFoundError("Literatura não encontrada.")
+
+    content = path.read_text(encoding="utf-8")
+    meta, body = parse_frontmatter_strict(content)
+    file_chunk_id = str(meta.get("chunk_id") or "")
+    if str(meta.get("type") or "") != "literature" or not file_chunk_id:
+        raise ValueError("O arquivo não é uma nota de literatura granular.")
+    if file_chunk_id != chunk_id:
+        raise ValueError("O chunk_id do arquivo não corresponde ao chunk_id informado.")
+    if str(meta.get("origin") or "").strip() != "manual":
+        raise ValueError(
+            "Apenas notas de literatura manuais (origin: manual) podem ser atualizadas."
+        )
+    broken = malformed_managed_blocks(content)
+    if broken:
+        raise MalformedManagedBlock(broken[0], "marcadores malformados")
+
+    file_source_id = str(meta.get("source_id") or "").strip()
+    chunk_source_id = str(chunk.get("source_id") or "").strip()
+    if not file_source_id or file_source_id != chunk_source_id:
+        raise ValueError("O source_id do arquivo não corresponde à fonte do chunk.")
+    source_id = file_source_id
+    source = db.get_source(source_id) if source_id else None
+    if source is None:
+        raise ValueError("A fonte desta nota de literatura não está no acervo.")
+
+    kind = (reflection_kind or "").strip()
+    if kind and kind not in REFLECTION_KINDS:
+        raise ReadingNoteError("Tipo de reflexão desconhecido.")
+
+    updated: list[str] = []
+    ignored: list[str] = []
+
+    summary_clean = (summary or "").strip()
+    if summary_clean:
+        body = _replace_h2_section(
+            body,
+            "Resumo",
+            summary_clean,
+            before=(
+                "Conceitos-chave",
+                "Candidatos a Nota Permanente",
+                "Trecho da fonte",
+                "Backlink",
+            ),
+        )
+        updated.append("summary")
+
+    concept_list = [str(c).strip() for c in (concepts or []) if str(c).strip()]
+    if concept_list:
+        tags = " ".join(f"#{c.lstrip('#')}" for c in concept_list)
+        body = _replace_h2_section(
+            body,
+            "Conceitos-chave",
+            tags,
+            before=("Candidatos a Nota Permanente", "Trecho da fonte", "Backlink"),
+        )
+        updated.append("concepts")
+
+    candidate_clean = (candidate or "").strip()
+    if candidate_clean:
+        body = _replace_first_candidate(body, candidate_clean)
+        updated.append("candidate")
+
+    excerpt_clean = (excerpt or "").strip()
+    if excerpt_clean:
+        marker = unclosed_fence(excerpt_clean)
+        if marker:
+            excerpt_clean = f"{excerpt_clean}\n{marker}"
+        # Raises MalformedManagedBlock before any write if markers are broken (ADR-064).
+        body = upsert_managed_block(body, "auto-source-excerpt", excerpt_clean)
+        updated.append("excerpt")
+
+    if page is not None:
+        meta["page_in_book"] = page
+        updated.append("page")
+
+    reflective = source.get("reading_mode") == REFLECTIVE
+    char_list = [str(c).strip() for c in (characters or []) if str(c).strip()]
+    if kind:
+        if reflective:
+            meta["reading_mode"] = REFLECTIVE
+            meta["reflection_kind"] = kind
+            updated.append("reflection_kind")
+        else:
+            ignored.append("reflection_kind")
+    if char_list:
+        if reflective:
+            meta["reading_mode"] = REFLECTIVE
+            meta["characters"] = char_list
+            updated.append("characters")
+        else:
+            ignored.append("characters")
+
+    if updated:
+        broken_after = malformed_managed_blocks(body)
+        if broken_after:
+            raise MalformedManagedBlock(broken_after[0], "marcadores malformados")
+        meta["updated_at"] = now_vault_iso(cfg.vault_timezone)
+        safe_write_note(path, meta, body)
+        adopt_manual_literature(cfg, db, None, path, meta, body)
+
+    note_ids = linked_note_ids_for_chunk(db, chunk_id, source_id)
+    return {
+        "chunk_id": chunk_id,
+        "path_name": path.name,
+        "updated": updated,
+        "ignored": ignored,
+        "note_ids": note_ids,
+    }

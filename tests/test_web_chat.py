@@ -167,3 +167,99 @@ def test_confirming_an_article_enqueues_once_and_does_not_call_a_model(tmp_path,
         )
         assert "já foi decidida" in again.text
         assert len(_jobs(tmp_path)) == 1
+
+
+def test_atualizar_literatura_card_cancel_and_confirm_once(tmp_path, monkeypatch):
+    from zettel.config import load_config
+    from zettel.markdown_fences import h2_section
+    from zettel.mcp.dispatch import confirmed_by_person
+    from zettel.mcp.tools_write import _cadastrar, _literatura
+    from zettel.vault import parse_frontmatter
+
+    monkeypatch.setattr("zettel.web.preconditions.llm_phase_ready", _ready)
+
+    with web_test_client(tmp_path, monkeypatch) as client:
+        cfg = load_config(tmp_path / "config.yaml")
+        with confirmed_by_person():
+            _md, src_data = _cadastrar(cfg, title="Dom Casmurro", authors="Machado de Assis")
+            _md2, lit_data = _literatura(
+                cfg,
+                source_id=src_data["source_id"],
+                topic="Olhos",
+                summary="Resumo inicial.",
+                candidate="Tese inicial.",
+            )
+        chunk_id = lit_data["chunk_id"]
+        lit_path = next((tmp_path / "vault" / "20_Literature").rglob(lit_data["path_name"]))
+        before = lit_path.read_bytes()
+
+        scripted = Scripted(
+            [
+                _reply(
+                    "",
+                    [
+                        {
+                            "name": "atualizar_literatura",
+                            "args": {"chunk_id": chunk_id, "summary": "Resumo cancelado."},
+                            "id": "1",
+                        }
+                    ],
+                ),
+                _reply(
+                    "",
+                    [
+                        {
+                            "name": "atualizar_literatura",
+                            "args": {
+                                "chunk_id": chunk_id,
+                                "summary": "Resumo confirmado.",
+                                "candidate": "Tese confirmada.",
+                            },
+                            "id": "2",
+                        }
+                    ],
+                ),
+            ]
+        )
+        monkeypatch.setattr("zettel.mcp.agent._llm", lambda _cfg: scripted)
+
+        csrf = login(client)
+        page1 = client.post(
+            "/chat",
+            data={"csrf": csrf, "message": "atualiza o resumo"},
+            follow_redirects=True,
+        )
+        assert chunk_id in page1.text
+        assert "Nada foi feito." in page1.text
+        msg1 = re.search(r'name="message_id" value="(\d+)"', page1.text).group(1)
+        cancelled = client.post(
+            "/chat/cancelar",
+            data={"csrf": csrf, "message_id": msg1},
+            follow_redirects=True,
+        )
+        assert "Cancelado." in cancelled.text
+        assert lit_path.read_bytes() == before
+
+        page2 = client.post(
+            "/chat",
+            data={"csrf": csrf, "message": "atualiza com a versão final"},
+            follow_redirects=True,
+        )
+        msg2 = re.findall(r'name="message_id" value="(\d+)"', page2.text)[-1]
+        confirmed = client.post(
+            "/chat/confirmar",
+            data={"csrf": csrf, "message_id": msg2},
+            follow_redirects=True,
+        )
+        assert "atualizada" in confirmed.text
+        _meta, body = parse_frontmatter(lit_path.read_text(encoding="utf-8"))
+        assert h2_section(body, "Resumo") == "Resumo confirmado."
+        after_first = lit_path.read_bytes()
+
+        again = client.post(
+            "/chat/confirmar",
+            data={"csrf": csrf, "message_id": msg2},
+            follow_redirects=True,
+        )
+        assert "já foi decidida" in again.text
+        assert lit_path.read_bytes() == after_first
