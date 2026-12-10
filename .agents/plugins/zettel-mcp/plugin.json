@@ -1,0 +1,6 @@
+{
+  "name": "zettel-mcp",
+  "displayName": "Zettel MCP",
+  "version": "1.0.0",
+  "description": "Conecta o Antigravity ao servidor MCP HTTP local do zettel_app (/mcp, ADR-073)."
+}

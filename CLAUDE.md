@@ -16,7 +16,7 @@ Keep this file under 80 KB with no line over 1,500 characters (`tests/test_docs_
 - ChromaDB metadata accepts only str/int/float/bool; lists are joined with `", "` by `_sanitize_metadata()`.
 - Windows cp1252 console: no Unicode arrows or special characters in CLI help strings (UnicodeEncodeError).
 - Files written for the vault use `newline="\n"` (Windows would write CRLF).
-- Branches, issues and commits follow `.cursor/rules/entrega.mdc`. Commit only what changed in the current session.
+- Branches, issues, PRs and commits follow `CONTRIBUTING.md` (mirrored by `.cursor/rules/entrega.mdc` and `.agents/rules/entrega.md`; Antigravity entrypoint in `AGENTS.md`). Commit only what changed in the current session.
 
 ## Build & Run Commands
 
