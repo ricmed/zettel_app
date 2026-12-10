@@ -36,12 +36,18 @@ def format_local_datetime(
 
     SQLite stores text. ``yaml.safe_load`` of the same frontmatter returns a
     ``datetime`` (offset present) or a ``date`` (``2026-12-10``). A calendar
-    date has no clock and is not shifted.
+    date is midnight in the vault zone: it is not shifted from another offset,
+    and ``style`` still chooses the date or the date and time.
     """
     if isinstance(iso_text, datetime):
         dt = iso_text
     elif isinstance(iso_text, date):
-        return iso_text.strftime("%d/%m/%Y")
+        dt = datetime(
+            iso_text.year,
+            iso_text.month,
+            iso_text.day,
+            tzinfo=ZoneInfo(vault_timezone),
+        )
     else:
         dt = datetime.fromisoformat(iso_text)
     if dt.tzinfo is None:

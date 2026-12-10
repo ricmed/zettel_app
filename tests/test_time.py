@@ -51,8 +51,9 @@ def test_format_local_datetime_accepts_a_yaml_date():
     import yaml
 
     loaded = yaml.safe_load("updated_at: 2026-03-15")
-    shown = format_local_datetime(loaded["updated_at"], "America/Sao_Paulo", style="date")
-    assert shown == "15/03/2026"
+    value = loaded["updated_at"]
+    assert format_local_datetime(value, "America/Sao_Paulo", style="date") == "15/03/2026"
+    assert format_local_datetime(value, "America/Sao_Paulo", style="datetime") == "15/03/2026 00:00"
 
 
 def test_format_local_datetime_date_style():
