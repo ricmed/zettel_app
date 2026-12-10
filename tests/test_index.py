@@ -81,6 +81,53 @@ def test_close_stops_the_shared_chroma_system(tmp_path, token_hash_embedding):
     shutil.rmtree(tmp_path / "chroma")  # PermissionError on Windows while it is open
 
 
+def test_release_freed_pages_ignores_a_libc_without_malloc_trim(monkeypatch):
+    """A missing symbol must not fail close() after the Chroma client is gone."""
+    import ctypes
+    import sys
+
+    from zettel.index import _release_freed_pages
+
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    class _Libc:
+        def __getattr__(self, name):
+            raise AttributeError(name)
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda _name: _Libc())
+    _release_freed_pages()
+
+
+def test_peek_and_query_leave_no_shared_chroma_system(tmp_path, token_hash_embedding):
+    """A search and a settings-style peek must not leave the process-wide System."""
+    from chromadb.api.shared_system_client import SharedSystemClient
+
+    path = tmp_path / "chroma"
+    idx = VectorIndex(path, token_hash_embedding, "modelo-a")
+    idx.upsert_permanent_note("n1", "grafos de conhecimento", {"source_id": "@S"})
+    idx.query_similar_notes("grafos de conhecimento", n_results=1)
+    identifier = idx.client._identifier
+    idx.close()
+
+    assert peek_stored_embedding_identity(path) == (token_hash_embedding, "modelo-a", None)
+    assert identifier not in SharedSystemClient._identifier_to_system
+
+
+def test_mismatch_constructor_releases_the_chroma_client(tmp_path, token_hash_embedding):
+    """A constructor that raises after PersistentClient still calls close()."""
+    from chromadb.api.shared_system_client import SharedSystemClient
+
+    path = tmp_path / "chroma"
+    idx = VectorIndex(path, token_hash_embedding, "modelo-a")
+    identifier = idx.client._identifier
+    idx.close()
+
+    with pytest.raises(EmbeddingSpaceMismatch):
+        VectorIndex(path, token_hash_embedding, "modelo-b")
+
+    assert identifier not in SharedSystemClient._identifier_to_system
+
+
 def test_chroma_cosine_space_distance_is_one_minus_cosine():
     """A real ephemeral collection in the declared space: d = 1 - cos (#267)."""
     import chromadb
