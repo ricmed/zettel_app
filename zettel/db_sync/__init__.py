@@ -19,15 +19,46 @@ from zettel.db_sync.tables import SKIP_SCHEMA_CHECKS, SYNC_TABLES
 _NOT_NULL = re.compile(r"NOT NULL constraint failed: (\w+)\.(created_at|updated_at)")
 
 
+def _initialized_sync_tables(conn: sqlite3.Connection) -> set[str]:
+    objects = {
+        (row[0], row[1])
+        for row in conn.execute(
+            "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'trigger')"
+        )
+    }
+    if ("table", "cloudsync_table_settings") not in objects:
+        return set()
+    configured = {
+        str(row[0]).lower()
+        for row in conn.execute("SELECT DISTINCT tbl_name FROM cloudsync_table_settings")
+    }
+    ready: set[str] = set()
+    for table in SYNC_TABLES:
+        if table.lower() not in configured:
+            continue
+        if ("table", f"{table}_cloudsync") not in objects:
+            continue
+        if all(
+            ("trigger", f"cloudsync_after_{op}_{table}") in objects
+            for op in ("insert", "update", "delete")
+        ):
+            ready.add(table)
+    return ready
+
+
 def prepare(conn: sqlite3.Connection) -> str:
-    """Load the extension and init every synced table that exists. Returns the version."""
+    """Load the extension and init synced tables not yet active on this database."""
     version = load_cloudsync(conn)
     present = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    ready = _initialized_sync_tables(conn)
+    changed = False
     for table in SYNC_TABLES:
-        if table not in present:
+        if table not in present or table in ready:
             continue
         conn.execute("SELECT cloudsync_init(?, 'cls', ?)", (table, SKIP_SCHEMA_CHECKS))
-    conn.commit()
+        changed = True
+    if changed:
+        conn.commit()
     return version
 
 
