@@ -62,6 +62,14 @@ def register_write(server: MCPServer, cfg: Any, application: Any = None) -> None
             _bound_literatura(cfg),
         ),
         (
+            "atualizar_literatura",
+            (
+                "Atualiza campos de uma nota de literatura granular manual já existente "
+                "e readota. Não toca ZTLs."
+            ),
+            _bound_atualizar_literatura(cfg),
+        ),
+        (
             "cadastrar_nota",
             (
                 "Com usar_modelo falso, escreve o scaffold da ZTL e sincroniza, sem LLM. "
@@ -217,6 +225,34 @@ def _bound_literatura(cfg):
         )
 
     return cadastrar_literatura
+
+
+def _bound_atualizar_literatura(cfg):
+    def atualizar_literatura(
+        chunk_id: str,
+        excerpt: str = "",
+        page: int | None = None,
+        summary: str = "",
+        concepts: str = "",
+        candidate: str = "",
+        reflection_kind: str = "",
+        characters: str = "",
+    ) -> Any:
+        return answer(
+            *_atualizar_literatura(
+                cfg,
+                chunk_id=chunk_id,
+                excerpt=excerpt,
+                page=page,
+                summary=summary,
+                concepts=concepts,
+                candidate=candidate,
+                reflection_kind=reflection_kind,
+                characters=characters,
+            )
+        )
+
+    return atualizar_literatura
 
 
 def _bound_nota(cfg, application):
@@ -715,6 +751,88 @@ def _literatura_locked(cfg, source_id: str, fields: dict[str, Any]):
     if row is None:
         raise ToolFailure("A nota de leitura foi escrita, mas o chunk não apareceu.")
     return path, row["chunk_id"]
+
+
+def _parse_optional_page(raw: Any) -> int | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool):
+        raise ToolFailure("page precisa ser um inteiro.")
+    try:
+        return int(str(raw).strip())
+    except ValueError as exc:
+        raise ToolFailure("page precisa ser um inteiro.") from exc
+
+
+def _atualizar_literatura(cfg, **fields) -> tuple[str, dict[str, Any]]:
+    _write_on(cfg)
+    chunk_id = _require(fields.get("chunk_id") or "", "chunk_id")
+    page = _parse_optional_page(fields.get("page"))
+
+    def work():
+        return _atualizar_literatura_locked(cfg, chunk_id, page, fields)
+
+    result = run_locked(cfg, "atualizar_literatura", work)
+    updated = result["updated"]
+    ignored = result["ignored"]
+    note_ids = result["note_ids"]
+    data: dict[str, Any] = {
+        "chunk_id": result["chunk_id"],
+        "path_name": result["path_name"],
+        "updated": updated,
+        "note_ids": note_ids,
+    }
+    if ignored:
+        data["ignored"] = ignored
+    lines = [
+        (
+            f"Literatura `{result['chunk_id']}` atualizada ({', '.join(updated)})."
+            if updated
+            else f"Literatura `{result['chunk_id']}` sem campos para gravar."
+        )
+    ]
+    if ignored:
+        lines.append(f"Campos ignorados (fonte em modo conceito): {', '.join(ignored)}.")
+    if note_ids:
+        joined = ", ".join(f"`{nid}`" for nid in note_ids)
+        lines.append(f"Notas permanentes já ligadas ao chunk (não reescritas): {joined}.")
+    else:
+        lines.append(
+            "Nenhuma nota permanente ligada ao chunk; `cadastrar_nota` pode criar a primeira ZTL."
+        )
+    return "\n".join(lines), data
+
+
+def _atualizar_literatura_locked(cfg, chunk_id: str, page: int | None, fields: dict[str, Any]):
+    from zettel.library.reading_notes import ReadingNoteError
+    from zettel.manual_lit import update_manual_literature
+    from zettel.vault import MalformedFrontmatter, MalformedManagedBlock
+
+    db = _open(cfg)
+    try:
+        try:
+            return update_manual_literature(
+                cfg,
+                db,
+                chunk_id,
+                excerpt=_clip(fields.get("excerpt") or ""),
+                page=page,
+                summary=_clip(fields.get("summary") or ""),
+                concepts=_items(fields.get("concepts") or ""),
+                candidate=_clip(fields.get("candidate") or ""),
+                reflection_kind=str(fields.get("reflection_kind") or "").strip(),
+                characters=_items(fields.get("characters") or ""),
+            )
+        except (
+            FileNotFoundError,
+            ValueError,
+            ReadingNoteError,
+            MalformedManagedBlock,
+            MalformedFrontmatter,
+        ) as exc:
+            raise ToolFailure(_public(exc)) from exc
+    finally:
+        db.close()
 
 
 def _nota(cfg, application, chunk_id: str, usar_modelo: bool, confirmar: bool):

@@ -223,3 +223,323 @@ def test_shelf_edits_rating_literature_and_a_note_without_a_model(tmp_path, monk
         assert suggested["isError"] is False, suggested
         assert calls == [note_id]
         assert version
+
+
+def test_atualizar_literatura_refuses_when_write_is_off(tmp_path, monkeypatch):
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        src = _call(client, "cadastrar_fonte", {"title": "Ensaios", "authors": "Montaigne"})
+        source_id = src["structuredContent"]["source_id"]
+        lit = _call(
+            client,
+            "cadastrar_literatura",
+            {"source_id": source_id, "topic": "Leitura", "summary": "Original"},
+        )
+        chunk_id = lit["structuredContent"]["chunk_id"]
+        path = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit["structuredContent"]["path_name"])
+        )
+        before = path.read_bytes()
+
+    with _client(tmp_path, monkeypatch, write=False) as client:
+        blocked = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": chunk_id, "summary": "Novo resumo"},
+        )
+        assert blocked["isError"] is True
+        assert "desligada" in blocked["content"][0]["text"]
+    assert path.read_bytes() == before
+
+
+def test_atualizar_literatura_rejects_missing_pipeline_and_malformed(tmp_path, monkeypatch):
+    from zettel.state import StateDB
+    from zettel.stored_path import store_vault
+    from zettel.vault import build_literature_chunk_note, safe_write_note
+
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        empty = _call(client, "atualizar_literatura", {"chunk_id": "   ", "summary": "X"})
+        assert empty["isError"] is True
+        assert "ausente" in empty["content"][0]["text"]
+
+        missing = _call(
+            client, "atualizar_literatura", {"chunk_id": "@NaoExiste::manual::0001", "summary": "X"}
+        )
+        assert missing["isError"] is True
+        assert "Literatura não encontrada" in missing["content"][0]["text"]
+
+        src = _call(client, "cadastrar_fonte", {"title": "Obra", "authors": "Autor"})
+        source_id = src["structuredContent"]["source_id"]
+
+        # Pipeline LIT must be refused and remain untouched byte-for-byte.
+        pipe_path = tmp_path / "vault" / "20_Literature" / source_id.lstrip("@") / "LIT - pipe.md"
+        pipe_chunk_id = f"{source_id}::ch001::abcd1234"
+        pipe_meta, pipe_body = build_literature_chunk_note(
+            source_id=source_id,
+            citekey=source_id.lstrip("@"),
+            title="Obra",
+            chunk_id=pipe_chunk_id,
+            chunk_index=1,
+            literature_id=pipe_chunk_id,
+            summary="Resumo pipeline",
+            key_concepts=["conceito"],
+            candidates=[{"thesis": "Tese pipeline"}],
+            source_text="Trecho pipeline",
+            status="approved",
+            origin="pipeline",
+        )
+        safe_write_note(pipe_path, pipe_meta, pipe_body)
+        pipe_before = pipe_path.read_bytes()
+
+        db = StateDB(tmp_path / "state.db")
+        try:
+            db.upsert_chapter(
+                chapter_id=f"{source_id}::ch001",
+                source_id=source_id,
+                title="Cap 1",
+                chapter_checksum="chk",
+                locator="cap 1",
+            )
+            db.upsert_chunk(
+                chunk_id=pipe_chunk_id,
+                source_id=source_id,
+                chapter_id=f"{source_id}::ch001",
+                text="Trecho pipeline",
+                chunk_checksum="cchk",
+                locator="cap 1",
+                status="persisted",
+                literature_note_path=store_vault(pipe_path, tmp_path / "vault"),
+                literature_id=pipe_chunk_id,
+            )
+        finally:
+            db.close()
+
+        refused_pipe = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": pipe_chunk_id, "summary": "Tentativa"},
+        )
+        assert refused_pipe["isError"] is True
+        assert "manual" in refused_pipe["content"][0]["text"]
+        assert pipe_path.read_bytes() == pipe_before
+
+        # Malformed auto-source-excerpt block aborts without writing (ADR-064).
+        lit = _call(
+            client,
+            "cadastrar_literatura",
+            {"source_id": source_id, "topic": "Bloco", "excerpt": "Trecho bom."},
+        )
+        bad_chunk_id = lit["structuredContent"]["chunk_id"]
+        bad_path = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit["structuredContent"]["path_name"])
+        )
+        broken_text = bad_path.read_text(encoding="utf-8").replace(
+            "<!-- zettel:auto-source-excerpt:end -->", ""
+        )
+        bad_path.write_text(broken_text, encoding="utf-8", newline="\n")
+        bad_before = bad_path.read_bytes()
+
+        refused_bad = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": bad_chunk_id, "excerpt": "Outro trecho."},
+        )
+        assert refused_bad["isError"] is True
+        assert "malformado" in refused_bad["content"][0]["text"]
+        assert bad_path.read_bytes() == bad_before
+
+
+def test_atualizar_literatura_partial_update_preserves_fields_and_ztl(tmp_path, monkeypatch):
+    from zettel.manual_lit import adopt_manual_literature
+    from zettel.markdown_fences import h2_section
+    from zettel.state import StateDB
+    from zettel.vault import parse_frontmatter, read_managed_block
+
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        src = _call(
+            client,
+            "cadastrar_fonte",
+            {
+                "title": "Dialética",
+                "authors": "Autor Teste",
+                "nature": "nao_ficcao",
+                "reading_mode": "conceito",
+            },
+        )
+        source_id = src["structuredContent"]["source_id"]
+        lit = _call(
+            client,
+            "cadastrar_literatura",
+            {
+                "source_id": source_id,
+                "topic": "Método",
+                "page": 10,
+                "excerpt": "Trecho inicial preservado.",
+                "summary": "Resumo inicial.",
+                "concepts": "memoria, atencao",
+                "candidate": "Tese inicial.",
+            },
+        )
+        assert lit["isError"] is False, lit
+        chunk_id = lit["structuredContent"]["chunk_id"]
+        lit_path = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit["structuredContent"]["path_name"])
+        )
+
+        # Add a second candidate line to ensure it and auto-candidate-quotes survive.
+        raw = lit_path.read_text(encoding="utf-8")
+        quotes_before = read_managed_block(raw, "auto-candidate-quotes")
+        assert quotes_before is not None
+        raw = raw.replace(
+            "- [ ] **Tese inicial.**",
+            "- [ ] **Tese inicial.**\n- [ ] **Segunda tese preservada.**",
+        )
+        lit_path.write_text(raw, encoding="utf-8", newline="\n")
+        meta_pre, body_pre = parse_frontmatter(raw)
+        from zettel.config import load_config
+
+        cfg = load_config(_config(tmp_path, write=True))
+        db = StateDB(tmp_path / "state.db")
+        try:
+            adopt_manual_literature(cfg, db, None, lit_path, meta_pre, body_pre)
+        finally:
+            db.close()
+
+        note = _call(client, "cadastrar_nota", {"chunk_id": chunk_id, "usar_modelo": False})
+        assert note["isError"] is False, note
+        note_id = note["structuredContent"]["note_id"]
+        ztl_path = next((tmp_path / "vault" / "30_Permanent").glob(f"*{note_id}*"))
+        ztl_before = ztl_path.read_bytes()
+
+        bad_kind = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": chunk_id, "reflection_kind": "desconhecido"},
+        )
+        assert bad_kind["isError"] is True
+
+        upd = _call(
+            client,
+            "atualizar_literatura",
+            {
+                "chunk_id": chunk_id,
+                "summary": "Resumo enriquecido para nova tentativa.",
+                "candidate": "Tese enriquecida com mecanismo claro.",
+                "reflection_kind": "metafora",
+                "characters": "Pessoa X",
+            },
+        )
+        assert upd["isError"] is False, upd
+        sc = upd["structuredContent"]
+        assert sc["chunk_id"] == chunk_id
+        assert sc["updated"] == ["summary", "candidate"]
+        assert sc["ignored"] == ["reflection_kind", "characters"]
+        assert sc["note_ids"] == [note_id]
+
+        # Existing ZTL stays untouched byte-for-byte.
+        assert ztl_path.read_bytes() == ztl_before
+
+        updated_text = lit_path.read_text(encoding="utf-8")
+        meta, body = parse_frontmatter(updated_text)
+        assert meta.get("page_in_book") == 10
+        assert "reflection_kind" not in meta
+        assert "characters" not in meta
+        assert h2_section(body, "Resumo") == "Resumo enriquecido para nova tentativa."
+        assert h2_section(body, "Conceitos-chave") == "#memoria #atencao"
+        assert (
+            read_managed_block(updated_text, "auto-source-excerpt") == "Trecho inicial preservado."
+        )
+        cand_sec = h2_section(body, "Candidatos a Nota Permanente")
+        assert "- [ ] **Tese enriquecida com mecanismo claro.**" in cand_sec
+        assert "- [ ] **Segunda tese preservada.**" in cand_sec
+        assert "Tese inicial." not in cand_sec
+        assert read_managed_block(updated_text, "auto-candidate-quotes") == quotes_before
+
+        db = StateDB(tmp_path / "state.db")
+        try:
+            row = db.get_chunk(chunk_id)
+        finally:
+            db.close()
+        assert row is not None
+        payload = json.loads(row["summary_json"])
+        assert payload["summary"] == "Resumo enriquecido para nova tentativa."
+        assert payload["candidates"][0]["thesis"] == "Tese enriquecida com mecanismo claro."
+        assert payload["candidates"][1]["thesis"] == "Segunda tese preservada."
+        assert payload["key_concepts"] == ["memoria", "atencao"]
+
+        # Second update: excerpt, concepts and page; previous summary and candidate remain.
+        upd2 = _call(
+            client,
+            "atualizar_literatura",
+            {
+                "chunk_id": chunk_id,
+                "excerpt": "Novo trecho literal.",
+                "concepts": "percepcao, foco",
+                "page": 42,
+            },
+        )
+        assert upd2["isError"] is False, upd2
+        assert upd2["structuredContent"]["updated"] == ["concepts", "excerpt", "page"]
+        assert "ignored" not in upd2["structuredContent"]
+        assert ztl_path.read_bytes() == ztl_before
+
+        updated_text2 = lit_path.read_text(encoding="utf-8")
+        meta2, body2 = parse_frontmatter(updated_text2)
+        assert meta2.get("page_in_book") == 42
+        assert h2_section(body2, "Resumo") == "Resumo enriquecido para nova tentativa."
+        assert h2_section(body2, "Conceitos-chave") == "#percepcao #foco"
+        assert read_managed_block(updated_text2, "auto-source-excerpt") == "Novo trecho literal."
+
+        db = StateDB(tmp_path / "state.db")
+        try:
+            row2 = db.get_chunk(chunk_id)
+        finally:
+            db.close()
+        assert row2["text"] == "Novo trecho literal."
+        assert row2["page_in_book"] == 42
+
+
+def test_atualizar_literatura_reflective_source_writes_frontmatter(tmp_path, monkeypatch):
+    from zettel.vault import parse_frontmatter
+
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        src = _call(
+            client,
+            "cadastrar_fonte",
+            {
+                "title": "Memórias Póstumas",
+                "authors": "Machado de Assis",
+                "reading_mode": "reflexao",
+            },
+        )
+        source_id = src["structuredContent"]["source_id"]
+        lit = _call(
+            client,
+            "cadastrar_literatura",
+            {"source_id": source_id, "topic": "Emplasto", "summary": "Ideia fixa."},
+        )
+        chunk_id = lit["structuredContent"]["chunk_id"]
+        lit_path = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit["structuredContent"]["path_name"])
+        )
+
+        upd = _call(
+            client,
+            "atualizar_literatura",
+            {
+                "chunk_id": chunk_id,
+                "reflection_kind": "metafora",
+                "characters": "Brás Cubas, Virgília",
+                "candidate": "A ideia fixa consome o autor.",
+            },
+        )
+        assert upd["isError"] is False, upd
+        sc = upd["structuredContent"]
+        assert sc["updated"] == ["candidate", "reflection_kind", "characters"]
+        assert "ignored" not in sc
+        assert sc["note_ids"] == []
+        assert "cadastrar_nota" in upd["content"][0]["text"]
+
+        meta, _body = parse_frontmatter(lit_path.read_text(encoding="utf-8"))
+        assert meta["reading_mode"] == "reflexao"
+        assert meta["reflection_kind"] == "metafora"
+        assert meta["characters"] == ["Brás Cubas", "Virgília"]
