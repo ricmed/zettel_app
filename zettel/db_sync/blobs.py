@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -16,6 +17,7 @@ from urllib.request import Request, urlopen
 from zettel.config import AppConfig
 from zettel.retention import path_inside_vault, vault_relative
 from zettel.state import StateDB
+from zettel.sync_epoch import ensure_sync_identity
 from zettel.vault import is_sync_artifact
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -60,25 +62,75 @@ def iter_vault_files(vault: Path) -> list[Path]:
     return sorted(set(found))
 
 
+def load_blob_stats(db: StateDB) -> dict[str, tuple[str, int, int]]:
+    """Return cached ``{path: (sha256, mtime_ns, size)}`` for local binary/hash files."""
+    return {
+        row["path"]: (row["sha256"], int(row["mtime_ns"]), int(row["size"]))
+        for row in db._fetchall("SELECT path, sha256, mtime_ns, size FROM sync_blob_stats")
+    }
+
+
+def upsert_blob_stat(db: StateDB, rel: str, digest: str, stat_result: os.stat_result) -> None:
+    """Record ``(sha256, mtime_ns, size)`` in the current transaction (caller commits)."""
+    db.conn.execute(
+        """INSERT INTO sync_blob_stats (path, sha256, mtime_ns, size)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(path) DO UPDATE SET
+             sha256=excluded.sha256,
+             mtime_ns=excluded.mtime_ns,
+             size=excluded.size""",
+        (rel, digest, stat_result.st_mtime_ns, stat_result.st_size),
+    )
+
+
+def delete_blob_stat(db: StateDB, rel: str) -> None:
+    db.conn.execute("DELETE FROM sync_blob_stats WHERE path=?", (rel,))
+
+
 def capture_vault_files(cfg: AppConfig, db: StateDB) -> None:
     """Hash the included files and remember bytes the next push can send."""
     vault = Path(cfg.vault_path)
+    known = {
+        row["path"]: row["sha256"] for row in db._fetchall("SELECT path, sha256 FROM vault_files")
+    }
+    stats = load_blob_stats(db)
     seen: set[str] = set()
+    changed = False
     for path in iter_vault_files(vault):
         rel = vault_relative(path)
-        data = path.read_bytes()
-        digest = hashlib.sha256(data).hexdigest()
-        _store_blob(cfg, digest, data)
-        db.conn.execute(
-            """INSERT INTO vault_files (path, sha256) VALUES (?, ?)
-               ON CONFLICT(path) DO UPDATE SET sha256=excluded.sha256""",
-            (rel, digest),
-        )
         seen.add(rel)
-    for row in db._fetchall("SELECT path FROM vault_files"):
-        if row["path"] not in seen and _managed(row["path"]):
-            db.conn.execute("DELETE FROM vault_files WHERE path=?", (row["path"],))
-    db.conn.commit()
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        cached = stats.get(rel)
+        if (
+            cached is not None
+            and cached[1] == st.st_mtime_ns
+            and cached[2] == st.st_size
+            and blob_path(cfg, cached[0]).is_file()
+        ):
+            digest = cached[0]
+        else:
+            data = path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            _store_blob(cfg, digest, data)
+            upsert_blob_stat(db, rel, digest, st)
+            changed = True
+        if known.get(rel) != digest:
+            db.conn.execute(
+                """INSERT INTO vault_files (path, sha256) VALUES (?, ?)
+                   ON CONFLICT(path) DO UPDATE SET sha256=excluded.sha256""",
+                (rel, digest),
+            )
+            changed = True
+    for rel in known:
+        if rel not in seen and _managed(rel):
+            db.conn.execute("DELETE FROM vault_files WHERE path=?", (rel,))
+            delete_blob_stat(db, rel)
+            changed = True
+    if changed:
+        db.conn.commit()
 
 
 def materialize_vault_files(cfg: AppConfig, db: StateDB) -> set[str]:
@@ -93,22 +145,59 @@ def materialize_vault_files(cfg: AppConfig, db: StateDB) -> set[str]:
     wanted = {
         row["path"]: row["sha256"] for row in db._fetchall("SELECT path, sha256 FROM vault_files")
     }
+    stats = load_blob_stats(db)
+    stats_changed = False
     for rel, digest in wanted.items():
         dest = path_inside_vault(vault, rel)
         blob = blob_path(cfg, digest)
         if dest is None or not blob.is_file():
             continue
-        data = blob.read_bytes()
-        if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == digest:
-            continue
-        atomic_write_bytes(dest, data)
+        if dest.is_file():
+            try:
+                st = dest.stat()
+            except OSError:
+                st = None
+            cached = stats.get(rel)
+            if (
+                st is not None
+                and cached is not None
+                and cached[0] == digest
+                and cached[1] == st.st_mtime_ns
+                and cached[2] == st.st_size
+            ):
+                continue
+            if hashlib.sha256(dest.read_bytes()).hexdigest() == digest:
+                if st is not None:
+                    upsert_blob_stat(db, rel, digest, st)
+                    stats_changed = True
+                continue
+        atomic_write_bytes(dest, blob.read_bytes())
+        try:
+            upsert_blob_stat(db, rel, digest, dest.stat())
+            stats_changed = True
+        except OSError:
+            pass
         written.add(rel)
     for path in iter_vault_files(vault):
         rel = vault_relative(path)
         if rel not in wanted and path.is_file():
             path.unlink()
+            if rel in stats:
+                delete_blob_stat(db, rel)
+                stats_changed = True
             written.add(rel)
+    if stats_changed:
+        db.conn.commit()
     return written
+
+
+def _mark_published_blob(db: StateDB, upstream: str, epoch: str, digest: str) -> None:
+    db.conn.execute(
+        """INSERT OR IGNORE INTO sync_published_blobs (upstream_url, sync_epoch, sha256)
+           VALUES (?, ?, ?)""",
+        (upstream, epoch, digest),
+    )
+    db.conn.commit()
 
 
 def publish_blobs(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str | None:
@@ -119,8 +208,18 @@ def publish_blobs(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str | None:
     from zettel.web.security import sync_token
 
     token = sync_token()
+    _device, epoch = ensure_sync_identity(db)
+    already = {
+        row["sha256"]
+        for row in db._fetchall(
+            "SELECT sha256 FROM sync_published_blobs WHERE upstream_url=? AND sync_epoch=?",
+            (upstream, epoch),
+        )
+    }
     for row in db._fetchall("SELECT DISTINCT sha256 FROM vault_files"):
         digest = row["sha256"]
+        if digest in already:
+            continue
         blob = blob_path(cfg, digest)
         if not blob.is_file():
             continue
@@ -141,6 +240,8 @@ def publish_blobs(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str | None:
             return f"hub indisponivel ({exc})"
         if status not in (200, 204):
             return f"hub respondeu {status}"
+        _mark_published_blob(db, upstream, epoch, digest)
+        already.add(digest)
     return None
 
 
@@ -152,6 +253,7 @@ def fetch_blobs(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str | None:
     from zettel.web.security import sync_token
 
     token = sync_token()
+    _device, epoch = ensure_sync_identity(db)
     for row in db._fetchall("SELECT DISTINCT sha256 FROM vault_files"):
         digest = row["sha256"]
         if not _SHA.match(digest) or blob_path(cfg, digest).is_file():
@@ -170,6 +272,7 @@ def fetch_blobs(cfg: AppConfig, db: StateDB, *, opener=urlopen) -> str | None:
         if status != 200:
             return f"hub respondeu {status}"
         _store_blob(cfg, digest, data)
+        _mark_published_blob(db, upstream, epoch, digest)
     return None
 
 

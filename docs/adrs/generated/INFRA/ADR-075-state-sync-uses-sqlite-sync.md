@@ -46,6 +46,10 @@ A push against a quiet vault does not reread each Markdown file and does not ope
 
 A quiet push still walked every note body out of SQLite into one list, which is what grew the hub process after the file stat skip. `materialize_files` now reads the stored hash (`file_checksum`, `literature_sha`, `card_sha`, `lit_sha`) and loads that one row only when the hash differs from `sync_file_bases.base_sha` or is still empty. `flush` decides from `mtime_ns` and `size` and does not read `base_text`. The 10 s interval is unchanged.
 
+## Addendum 2026-12-10
+
+Closing a `StateDB` without calling `SELECT cloudsync_terminate()` left per-connection prepared statements allocated by `sqlite-sync` (~400 across 23 tables), turning `sqlite3_close_v2` into a zombie connection holding ~11 MiB of RSS and three file handles (`state.db`, `-wal`, `-shm`). `StateDB.close()` now calls `terminate_cloudsync(self.conn)` when the extension was loaded, `load_cloudsync()` skips reloading on the same connection, and `prepare()` runs `cloudsync_init` only for `SYNC_TABLES` lacking `cloudsync_table_settings`, `<table>_cloudsync`, or any of their three `cloudsync_after_*` triggers (preserving re-initialization after `relax_timestamps`). `StateDB._connect()` also sets `PRAGMA journal_size_limit = 16777216` and reuses an in-process `(st_dev, st_ino)` + `PRAGMA schema_version` cache (cleared in `reopen()`) to skip repeating `SCHEMA_SQL` on already-migrated files. The default `sync.interval_seconds` rises to `60` s (measured after each round finishes; `ZETTEL_SYNC_INTERVAL_SECONDS` overrides via environment, and explicit `null` keeps inheriting `web.auto_sync_interval_seconds`).
+
 ## References
 
 * `zettel/db_sync/`

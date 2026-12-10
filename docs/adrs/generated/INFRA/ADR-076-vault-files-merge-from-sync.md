@@ -28,6 +28,10 @@ Two editors of different paragraphs end up with both paragraphs, on disk, after 
 
 `vault_files` (#498) carries the path and the SHA-256 of `00_Inbox/`, `99_Templates/`, `.claude/skills/`, `*.canvas` and the JSON files under `.obsidian/`, including `graph.json`. The bytes live in `cache_path/sync-blobs/` and move through `GET` and `POST /sync/blob/{sha256}`. `workspace.json`, `workspace-mobile.json` and `.obsidian/cache` do not travel. The Syncthing service is gone from `docker-compose.yml`. A leftover `.sync-conflict` file is still ignored by the readers.
 
+## Addendum 2026-12-10
+
+To eliminate redundant disk hashing, `asset_blobs` BLOB reads, and repeated `POST /sync/blob/{sha256}` uploads on quiet cycles, two local tables (excluded from `SYNC_TABLES`) now persist per-instance state: `sync_published_blobs(upstream_url, sync_epoch, sha256)` tracks hashes confirmed by the hub (both on `publish_blobs` upload and `fetch_blobs` download) so each blob uploads once per `(upstream_url, sync_epoch)`, and `sync_blob_stats(path, sha256, mtime_ns, size)` records the last seen `(mtime_ns, size)` for `vault_files` and `90_Assets/`. Quiet passes of `capture_vault_files`, `materialize_vault_files`, `_capture_assets`, and `_materialize_assets` skip `read_bytes()`, `INSERT/UPDATE` on `vault_files`, and `SELECT content FROM asset_blobs` whenever `(sha256, mtime_ns, size)` match.
+
 ## References
 
 * `zettel/db_sync/files.py`

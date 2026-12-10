@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 from zettel.config import AppConfig
 from zettel.db_sync import converge, prepare
-from zettel.db_sync.files import atomic_write_text, materialize_files, merge_text
+from zettel.db_sync.files import (
+    asset_relpath,
+    atomic_write_text,
+    capture_files,
+    materialize_files,
+    merge_text,
+)
 from zettel.hashing import sha256_hex
 from zettel.state import StateDB
 from zettel.vault import compose_note
@@ -213,3 +220,61 @@ def test_a_carried_image_arrives_and_a_delete_removes_it(tmp_path):
     assert list((right_vault / "90_Assets").glob("img-*.png")) == []
     left.close()
     right.close()
+
+
+def test_quiet_asset_capture_and_materialize_do_not_read_blob_content(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    data = b"\x89PNG\r\n\x1a\nquiet-asset"
+    digest = hashlib.sha256(data).hexdigest()
+    rel = asset_relpath(digest, ".png")
+    img_path = vault / rel
+    img_path.parent.mkdir(parents=True, exist_ok=True)
+    img_path.write_bytes(data)
+
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        sync={"carry_note_bodies": True},
+    )
+    db = StateDB(cfg.state_db_path)
+    try:
+        db.conn.execute(
+            """INSERT INTO sources (
+                   source_id, citekey, title, authors, file_checksum, origin_path, origin_type,
+                   created_at, updated_at
+               ) VALUES ('@A2024', 'A2024', 'T', '[]', 'x', 'a.md', 'md',
+                         '2026-12-09T00:00:00+00:00', '2026-12-09T00:00:00+00:00')"""
+        )
+        db.conn.execute(
+            """INSERT INTO assets (asset_id, source_id, path, image_checksum, created_at)
+               VALUES ('a1', '@A2024', ?, ?, '2026-12-09T00:00:00+00:00')""",
+            (rel, digest),
+        )
+        db.conn.commit()
+
+        capture_files(cfg, db)
+        materialize_files(cfg, db)
+
+        reads = 0
+        real_read_bytes = Path.read_bytes
+
+        def counting_read_bytes(self: Path) -> bytes:
+            nonlocal reads
+            reads += 1
+            return real_read_bytes(self)
+
+        seen: list[str] = []
+        monkeypatch.setattr(Path, "read_bytes", counting_read_bytes)
+        db.conn.set_trace_callback(seen.append)
+        capture_files(cfg, db)
+        assert materialize_files(cfg, db) == set()
+        db.conn.set_trace_callback(None)
+
+        assert reads == 0
+        assert not any("SELECT content FROM asset_blobs" in sql for sql in seen)
+        assert not any(
+            sql.lstrip().upper().startswith(("INSERT", "UPDATE")) and "asset_blobs" in sql
+            for sql in seen
+        )
+    finally:
+        db.close()

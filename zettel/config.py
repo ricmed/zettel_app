@@ -652,8 +652,8 @@ class SyncConfig(BaseModel):
     # Uma replica nao se promove quando o hub nao responde.
     role: Literal["hub", "replica", "autonomous"] = "autonomous"
     upstream_url: str = ""
-    # null usa web.auto_sync_interval_seconds. O watcher e o pull compartilham esse numero.
-    interval_seconds: float | None = None
+    # null usa web.auto_sync_interval_seconds. Padrao 60 s apos o fim de cada ciclo.
+    interval_seconds: float | None = Field(default=60.0, ge=0)
     # Prazo da reserva de extract, connect, garden e summarize. O mesmo holder renova.
     lease_seconds: float = Field(default=1800.0, gt=0)
     # Ligado, o push leva o markdown e as imagens e a materializacao mescla o disco.
@@ -962,7 +962,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
 
 
 def _apply_sync_env(cfg: AppConfig) -> AppConfig:
-    """Coolify and the local ``.env`` override the three sync knobs that differ per machine.
+    """Coolify and the local ``.env`` override the sync knobs that differ per machine.
 
     An empty or absent variable keeps the YAML value. ``config.yaml`` stays the
     committed default (autonomous, no upstream).
@@ -981,6 +981,19 @@ def _apply_sync_env(cfg: AppConfig) -> AppConfig:
     carry = os.environ.get("ZETTEL_SYNC_CARRY_NOTE_BODIES", "").strip()
     if carry:
         updates["carry_note_bodies"] = _env_bool("ZETTEL_SYNC_CARRY_NOTE_BODIES", carry)
+    interval_raw = os.environ.get("ZETTEL_SYNC_INTERVAL_SECONDS", "").strip()
+    if interval_raw:
+        try:
+            interval = float(interval_raw)
+        except ValueError as exc:
+            raise ValueError(
+                f"ZETTEL_SYNC_INTERVAL_SECONDS deve ser um numero >= 0, obtido {interval_raw!r}."
+            ) from exc
+        if interval < 0:
+            raise ValueError(
+                f"ZETTEL_SYNC_INTERVAL_SECONDS deve ser >= 0, obtido {interval_raw!r}."
+            )
+        updates["interval_seconds"] = interval
     if not updates:
         return cfg
     return cfg.model_copy(update={"sync": cfg.sync.model_copy(update=updates)})

@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from zettel.config import AppConfig
 from zettel.db_sync import converge, prepare
-from zettel.db_sync.blobs import capture_vault_files, iter_vault_files, materialize_vault_files
+from zettel.db_sync.blobs import (
+    capture_vault_files,
+    fetch_blobs,
+    iter_vault_files,
+    materialize_vault_files,
+    publish_blobs,
+)
 from zettel.state import StateDB
 from zettel.web import create_app
 
@@ -97,3 +105,103 @@ def test_the_hub_serves_a_blob_by_hash(tmp_path, monkeypatch):
         assert fetched.content == data
         bad = client.post(f"/sync/blob/{digest}", content=b"outro", headers=headers)
         assert bad.status_code == 400
+
+
+class _FakeBlobResponse:
+    def __init__(self, status: int, content: bytes = b"") -> None:
+        self.status = status
+        self._content = content
+
+    def read(self) -> bytes:
+        return self._content
+
+
+def test_publish_blobs_uploads_each_hash_once_per_epoch(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    _vault(vault)
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        cache_path=tmp_path / "cache",
+        sync={"role": "replica", "upstream_url": "http://hub.local", "carry_note_bodies": True},
+    )
+    monkeypatch.setenv("ZETTEL_SYNC_TOKEN", "segredo-sync")
+    db = StateDB(cfg.state_db_path)
+    try:
+        capture_vault_files(cfg, db)
+        uploaded: list[str] = []
+
+        def post_opener(request, timeout=60):
+            assert request.get_method() == "POST"
+            uploaded.append(request.full_url.rsplit("/", 1)[-1])
+            return nullcontext(_FakeBlobResponse(204))
+
+        assert publish_blobs(cfg, db, opener=post_opener) is None
+        first_count = len(uploaded)
+        assert first_count == len(iter_vault_files(vault))
+
+        uploaded.clear()
+        assert publish_blobs(cfg, db, opener=post_opener) is None
+        assert uploaded == []
+
+        (vault / "00_Inbox" / "rascunho.md").write_text("oi 2", encoding="utf-8")
+        capture_vault_files(cfg, db)
+        assert publish_blobs(cfg, db, opener=post_opener) is None
+        assert uploaded == [hashlib.sha256(b"oi 2").hexdigest()]
+
+        remote_bytes = b"vindo do hub"
+        remote_sha = hashlib.sha256(remote_bytes).hexdigest()
+        db.conn.execute(
+            "INSERT INTO vault_files (path, sha256) VALUES (?, ?)",
+            ("00_Inbox/remoto.md", remote_sha),
+        )
+        db.conn.commit()
+
+        def get_opener(request, timeout=60):
+            assert request.get_method() == "GET"
+            return nullcontext(_FakeBlobResponse(200, remote_bytes))
+
+        assert fetch_blobs(cfg, db, opener=get_opener) is None
+        uploaded.clear()
+        assert publish_blobs(cfg, db, opener=post_opener) is None
+        assert uploaded == []
+    finally:
+        db.close()
+
+
+def test_quiet_capture_and_materialize_vault_files_skip_disk_reads(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    _vault(vault)
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        cache_path=tmp_path / "cache",
+        sync={"carry_note_bodies": True},
+    )
+    db = StateDB(cfg.state_db_path)
+    try:
+        capture_vault_files(cfg, db)
+        materialize_vault_files(cfg, db)
+
+        reads = 0
+        real_read_bytes = Path.read_bytes
+
+        def counting_read_bytes(self: Path) -> bytes:
+            nonlocal reads
+            reads += 1
+            return real_read_bytes(self)
+
+        seen: list[str] = []
+        monkeypatch.setattr(Path, "read_bytes", counting_read_bytes)
+        db.conn.set_trace_callback(seen.append)
+        capture_vault_files(cfg, db)
+        assert materialize_vault_files(cfg, db) == set()
+        db.conn.set_trace_callback(None)
+
+        assert reads == 0
+        assert not any(
+            sql.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")) and "vault_files" in sql
+            for sql in seen
+        )
+    finally:
+        db.close()

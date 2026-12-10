@@ -194,52 +194,116 @@ def asset_relpath(checksum: str, ext: str) -> str:
 
 
 def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
+    from zettel.db_sync.blobs import load_blob_stats, upsert_blob_stat
+
     vault = Path(cfg.vault_path)
     rows = db._fetchall("SELECT path, image_checksum FROM assets")
+    have_blobs = {
+        row["image_checksum"] for row in db._fetchall("SELECT image_checksum FROM asset_blobs")
+    }
+    stats = load_blob_stats(db)
+    changed = False
     for row in rows:
         path = path_inside_vault(vault, row["path"] or "")
         if path is None or not path.is_file():
             continue
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        norm_rel = vault_relative(path)
+        cached = stats.get(norm_rel)
+        if (
+            cached is not None
+            and cached[1] == st.st_mtime_ns
+            and cached[2] == st.st_size
+            and cached[0] in have_blobs
+            and cached[0] == row["image_checksum"]
+        ):
+            continue
         data = path.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         ext = path.suffix or ".bin"
-        db.conn.execute(
-            """INSERT INTO asset_blobs (image_checksum, content, ext)
-               VALUES (?, ?, ?)
-               ON CONFLICT(image_checksum) DO UPDATE SET
-                 content=excluded.content, ext=excluded.ext""",
-            (digest, data, ext),
-        )
+        if digest not in have_blobs:
+            db.conn.execute(
+                """INSERT OR IGNORE INTO asset_blobs (image_checksum, content, ext)
+                   VALUES (?, ?, ?)""",
+                (digest, data, ext),
+            )
+            have_blobs.add(digest)
+            changed = True
         if digest != row["image_checksum"]:
             db.conn.execute(
                 "UPDATE assets SET image_checksum=? WHERE image_checksum=?",
                 (digest, row["image_checksum"]),
             )
-    db.conn.commit()
+            changed = True
+        upsert_blob_stat(db, norm_rel, digest, st)
+        stats[norm_rel] = (digest, st.st_mtime_ns, st.st_size)
+        changed = True
+    if changed:
+        db.conn.commit()
 
 
 def _materialize_assets(cfg: AppConfig, db: StateDB) -> set[str]:
+    from zettel.db_sync.blobs import delete_blob_stat, load_blob_stats, upsert_blob_stat
+
     vault = Path(cfg.vault_path)
     kept: set[Path] = set()
     written: set[str] = set()
-    for row in db._fetchall("SELECT image_checksum, content, ext FROM asset_blobs"):
-        rel = asset_relpath(row["image_checksum"], row["ext"] or ".bin")
+    stats = load_blob_stats(db)
+    stats_changed = False
+    for row in db._fetchall("SELECT image_checksum, ext FROM asset_blobs"):
+        checksum = row["image_checksum"]
+        rel = asset_relpath(checksum, row["ext"] or ".bin")
         path = path_inside_vault(vault, rel)
         if path is None:
             continue
         kept.add(path)
-        data = bytes(row["content"])
-        if path.is_file() and path.read_bytes() == data:
+        if path.is_file():
+            try:
+                st = path.stat()
+            except OSError:
+                st = None
+            cached = stats.get(rel)
+            if (
+                st is not None
+                and cached is not None
+                and cached[0] == checksum
+                and cached[1] == st.st_mtime_ns
+                and cached[2] == st.st_size
+            ):
+                continue
+            if hashlib.sha256(path.read_bytes()).hexdigest() == checksum:
+                if st is not None:
+                    upsert_blob_stat(db, rel, checksum, st)
+                    stats_changed = True
+                continue
+        blob_row = db._fetchone(
+            "SELECT content FROM asset_blobs WHERE image_checksum=?",
+            (checksum,),
+        )
+        if blob_row is None:
             continue
-        atomic_write_bytes(path, data)
+        atomic_write_bytes(path, bytes(blob_row["content"]))
+        try:
+            upsert_blob_stat(db, rel, checksum, path.stat())
+            stats_changed = True
+        except OSError:
+            pass
         written.add(rel)
     folder = vault / "90_Assets"
-    if not folder.is_dir():
-        return written
-    for path in folder.iterdir():
-        if path.is_file() and _ASSET_NAME.match(path.name) and path not in kept:
-            path.unlink()
-            written.add(path.relative_to(vault).as_posix())
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if path.is_file() and _ASSET_NAME.match(path.name) and path not in kept:
+                path.unlink()
+                rel = path.relative_to(vault).as_posix()
+                if rel in stats:
+                    delete_blob_stat(db, rel)
+                    stats_changed = True
+                written.add(rel)
+    if stats_changed:
+        db.conn.commit()
     return written
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+import sqlite3
 import threading
 import time
 import traceback
@@ -626,6 +627,8 @@ class ConfigCache:
 _IDLE_WAKE_SECONDS = 30.0
 # How often a queued job checks again whether the CLI released the lock.
 _LOCK_RETRY_SECONDS = 2.0
+# Periodic idle WAL truncation interval to keep state.db-wal bounded.
+_WAL_CHECKPOINT_INTERVAL_SECONDS = 600.0
 
 
 class WebWorker:
@@ -641,7 +644,8 @@ class WebWorker:
         self._parked_since: dict[str, float] = {}
         self._clock = clock
         self._watcher = VaultWatcher(clock=clock)
-        self._last_replicate = 0.0
+        self._last_replicate: float | None = None
+        self._last_wal_checkpoint: float = self._clock()
         self._files_lock = threading.Lock()
         # Passphrase file and optional upload, keyed by job, never written to SQLite.
         self._pending: dict[str, tuple[Path, Path | None]] = {}
@@ -804,15 +808,24 @@ class WebWorker:
         from zettel.db_sync.replica import effective_interval_seconds
 
         cfg = self.config.get()
-        return self._watcher.next_wait(
-            interval=effective_interval_seconds(cfg),
+        wait = self._watcher.next_wait(
+            interval=float(cfg.web.auto_sync_interval_seconds),
             debounce=cfg.web.auto_sync_debounce_seconds,
             default=_IDLE_WAKE_SECONDS,
             retry_wait=_LOCK_RETRY_SECONDS,
         )
+        if cfg.sync.role == "replica":
+            rep_interval = effective_interval_seconds(cfg)
+            if rep_interval > 0:
+                if self._last_replicate is None:
+                    rep_wait = min(wait, rep_interval)
+                else:
+                    rep_wait = max(0.05, rep_interval - (self._clock() - self._last_replicate))
+                wait = min(wait, rep_wait)
+        return wait
 
     def _maybe_replicate(self, cfg) -> None:
-        """Pull the hub on the shared interval. A failure does not change the role."""
+        """Pull the hub after ``interval`` since the previous round finished."""
         if cfg.sync.role != "replica":
             return
         from zettel.db_sync.replica import effective_interval_seconds, replicate_once
@@ -821,14 +834,32 @@ class WebWorker:
         if interval <= 0:
             return
         now = self._clock()
-        if now - self._last_replicate < interval:
+        if self._last_replicate is not None and (now - self._last_replicate) < interval:
             return
-        self._last_replicate = now
         db = self._db()
         try:
             replicate_once(cfg, db)
         except Exception:
             logger.exception("Sync com o hub falhou; a replica continua replica")
+        finally:
+            db.close()
+            self._last_replicate = self._clock()
+
+    def _maybe_checkpoint_wal(self, cfg) -> None:
+        """Best-effort idle WAL truncation so ``state.db-wal`` stays bounded."""
+        now = self._clock()
+        if now - self._last_wal_checkpoint < _WAL_CHECKPOINT_INTERVAL_SECONDS:
+            return
+        from zettel.oplock import lock_holder, lock_path
+
+        if lock_holder(lock_path(cfg)) is not None:
+            return
+        self._last_wal_checkpoint = now
+        db = self._db()
+        try:
+            db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.OperationalError:
+            logger.debug("Checkpoint ocioso do WAL ignorado por contencao", exc_info=True)
         finally:
             db.close()
 
@@ -837,15 +868,14 @@ class WebWorker:
         self._watcher.note_own_writes(vault_path, paths)
 
     def _maybe_enqueue_auto_sync(self) -> bool:
-        from zettel.db_sync.replica import effective_interval_seconds
-
         cfg = self.config.get()
-        interval = effective_interval_seconds(cfg)
-        debounce = cfg.web.auto_sync_debounce_seconds
         self._maybe_replicate(cfg)
-        if interval <= 0:
+        self._maybe_checkpoint_wal(cfg)
+        watch_interval = float(cfg.web.auto_sync_interval_seconds)
+        if watch_interval <= 0:
             return False
-        if not self._watcher.check(cfg.vault_path, interval=interval, debounce=debounce):
+        debounce = cfg.web.auto_sync_debounce_seconds
+        if not self._watcher.check(cfg.vault_path, interval=watch_interval, debounce=debounce):
             return False
         from zettel.oplock import lock_holder, lock_path
 

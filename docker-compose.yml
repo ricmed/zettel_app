@@ -15,6 +15,7 @@ services:
       ZETTEL_SYNC_ROLE: ${ZETTEL_SYNC_ROLE:-}
       ZETTEL_SYNC_UPSTREAM_URL: ${ZETTEL_SYNC_UPSTREAM_URL:-}
       ZETTEL_SYNC_CARRY_NOTE_BODIES: ${ZETTEL_SYNC_CARRY_NOTE_BODIES:-}
+      ZETTEL_SYNC_INTERVAL_SECONDS: ${ZETTEL_SYNC_INTERVAL_SECONDS:-}
       ZETTEL_SYNC_TOKEN: ${ZETTEL_SYNC_TOKEN:-}
     ports:
       # Porta do host. Dentro do container continua 5000. No Coolify, outro recurso

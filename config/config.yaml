@@ -482,13 +482,14 @@ web:
   auto_sync_debounce_seconds: 15   # aguarda N s sem novas mudanças antes de enfileirar sync
 
 # ── Sync de estado (ADR-075). null no intervalo usa o do watcher. ──────
-# Papel, URL e envio das notas tambem aceitam ZETTEL_SYNC_ROLE,
-# ZETTEL_SYNC_UPSTREAM_URL e ZETTEL_SYNC_CARRY_NOTE_BODIES no ambiente
-# (painel do Coolify ou .env). Variavel vazia ou ausente mantem o valor daqui.
+# Papel, URL, envio das notas e intervalo tambem aceitam ZETTEL_SYNC_ROLE,
+# ZETTEL_SYNC_UPSTREAM_URL, ZETTEL_SYNC_CARRY_NOTE_BODIES e
+# ZETTEL_SYNC_INTERVAL_SECONDS no ambiente (Coolify ou .env).
+# Variavel vazia ou ausente mantem o valor daqui.
 sync:
   role: autonomous             # hub | replica | autonomous. A replica nao se promove.
   upstream_url: ""             # so a replica. URL do hub, sem barra no fim.
-  interval_seconds: null       # null: web.auto_sync_interval_seconds
+  interval_seconds: 60         # pausa apos cada replicacao (null: web.auto_sync_interval_seconds)
   lease_seconds: 1800          # reserva de extract, connect, garden e summarize no hub
   carry_note_bodies: false     # true: notas e 90_Assets viajam no sync; o resto fica no Syncthing
   undelete_hours: 24           # corpo do arquivo apagado no Obsidian; o marcador fica ate o par confirmar

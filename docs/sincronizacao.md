@@ -19,7 +19,7 @@ Apagar um arquivo no Obsidian apaga a linha. `zettel sync-manual --undelete` dev
 
 ## Auto-sync na web
 
-Com `web.auto_sync_interval_seconds` maior que zero, o worker olha `10_Sources/`, `20_Literature/`, `30_Permanent/`, `40_MOCs/` e `50_Projetos/`. Um toque que não muda os bytes não enfileira `sync`. A réplica usa o mesmo intervalo para puxar o hub (`sync.interval_seconds` nulo acompanha esse número).
+Com `web.auto_sync_interval_seconds` maior que zero, o worker olha `10_Sources/`, `20_Literature/`, `30_Permanent/`, `40_MOCs/` e `50_Projetos/`. Um toque que não muda os bytes não enfileira `sync`. A réplica usa `sync.interval_seconds` (`60` s após o fim de cada rodada por padrão; `null` acompanha o intervalo do watcher). Cada arquivo de `vault_files` sobe apenas uma vez por `(upstream_url, sync_epoch)`, e arquivos com `mtime_ns` e `size` inalterados em `vault_files` ou `90_Assets/` não são relidos do disco nem carregados do banco.
 
 Um push com o vault quieto não relê os Markdown e não abre o Chroma; o índice fecha no fim do job. Esse push compara o hash já guardado com a base da mescla e não carrega o corpo da nota quando eles coincidem.
 
@@ -30,6 +30,7 @@ web:
 sync:
   role: autonomous
   upstream_url: ""
+  interval_seconds: 60
   carry_note_bodies: false
 ```
 

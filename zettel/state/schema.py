@@ -275,6 +275,22 @@ CREATE TABLE IF NOT EXISTS vault_files (
     sha256 TEXT NOT NULL
 );
 
+-- Hashes de vault_files ja confirmados pelo hub atual. Nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_published_blobs (
+    upstream_url TEXT NOT NULL,
+    sync_epoch   TEXT NOT NULL,
+    sha256       TEXT NOT NULL,
+    PRIMARY KEY (upstream_url, sync_epoch, sha256)
+);
+
+-- Stat local dos arquivos binarios/hash (vault_files e 90_Assets). Nao entra no sqlite-sync.
+CREATE TABLE IF NOT EXISTS sync_blob_stats (
+    path     TEXT PRIMARY KEY,
+    sha256   TEXT NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    size     INTEGER NOT NULL
+);
+
 -- Delete feito no Obsidian. O corpo dura undelete_hours. O marcador fica ate o par confirmar.
 CREATE TABLE IF NOT EXISTS sync_tombstones (
     kind       TEXT NOT NULL,
