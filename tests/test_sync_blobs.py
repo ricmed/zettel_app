@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -203,5 +204,33 @@ def test_quiet_capture_and_materialize_vault_files_skip_disk_reads(tmp_path, mon
             sql.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")) and "vault_files" in sql
             for sql in seen
         )
+    finally:
+        db.close()
+
+
+def test_blob_stats_are_scoped_to_vault_path(tmp_path):
+    vault_a = tmp_path / "vault-a"
+    vault_b = tmp_path / "vault-b"
+    _vault(vault_a)
+    _vault(vault_b)
+    file_a = vault_a / "00_Inbox" / "rascunho.md"
+    file_b = vault_b / "00_Inbox" / "rascunho.md"
+    file_a.write_text("aaaa", encoding="utf-8")
+    file_b.write_text("bbbb", encoding="utf-8")
+    st_a = file_a.stat()
+    os.utime(file_b, ns=(st_a.st_atime_ns, st_a.st_mtime_ns))
+
+    db_path = tmp_path / "state.db"
+    cache_path = tmp_path / "cache"
+    cfg_a = AppConfig(vault_path=vault_a, state_db_path=db_path, cache_path=cache_path)
+    cfg_b = AppConfig(vault_path=vault_b, state_db_path=db_path, cache_path=cache_path)
+
+    db = StateDB(db_path)
+    try:
+        capture_vault_files(cfg_a, db)
+        capture_vault_files(cfg_b, db)
+        row = db._fetchone("SELECT sha256 FROM vault_files WHERE path='00_Inbox/rascunho.md'")
+        assert row is not None
+        assert row["sha256"] == hashlib.sha256(b"bbbb").hexdigest()
     finally:
         db.close()

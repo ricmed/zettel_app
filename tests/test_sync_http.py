@@ -43,13 +43,10 @@ def test_sync_env_overrides_yaml_and_blank_keeps_it(monkeypatch):
     assert cleared.carry_note_bodies is False
     assert cleared.interval_seconds == 60.0
 
-    monkeypatch.setenv("ZETTEL_SYNC_INTERVAL_SECONDS", "-5")
-    with pytest.raises(ValueError, match="ZETTEL_SYNC_INTERVAL_SECONDS"):
-        _apply_sync_env(base)
-
-    monkeypatch.setenv("ZETTEL_SYNC_INTERVAL_SECONDS", "abc")
-    with pytest.raises(ValueError, match="ZETTEL_SYNC_INTERVAL_SECONDS"):
-        _apply_sync_env(base)
+    for bad in ("-5", "abc", "inf", "1e999", "nan"):
+        monkeypatch.setenv("ZETTEL_SYNC_INTERVAL_SECONDS", bad)
+        with pytest.raises(ValueError, match="ZETTEL_SYNC_INTERVAL_SECONDS"):
+            _apply_sync_env(base)
 
 
 def test_null_interval_follows_the_vault_watcher():

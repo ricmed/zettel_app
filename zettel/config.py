@@ -7,6 +7,7 @@ os Field defaults usados como fallback (YAML ausente, chave omitida, testes).
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 from pathlib import Path
@@ -653,7 +654,7 @@ class SyncConfig(BaseModel):
     role: Literal["hub", "replica", "autonomous"] = "autonomous"
     upstream_url: str = ""
     # null usa web.auto_sync_interval_seconds. Padrao 60 s apos o fim de cada ciclo.
-    interval_seconds: float | None = Field(default=60.0, ge=0)
+    interval_seconds: float | None = Field(default=60.0, ge=0, allow_inf_nan=False)
     # Prazo da reserva de extract, connect, garden e summarize. O mesmo holder renova.
     lease_seconds: float = Field(default=1800.0, gt=0)
     # Ligado, o push leva o markdown e as imagens e a materializacao mescla o disco.
@@ -989,9 +990,10 @@ def _apply_sync_env(cfg: AppConfig) -> AppConfig:
             raise ValueError(
                 f"ZETTEL_SYNC_INTERVAL_SECONDS deve ser um numero >= 0, obtido {interval_raw!r}."
             ) from exc
-        if interval < 0:
+        if not math.isfinite(interval) or interval < 0:
             raise ValueError(
-                f"ZETTEL_SYNC_INTERVAL_SECONDS deve ser >= 0, obtido {interval_raw!r}."
+                "ZETTEL_SYNC_INTERVAL_SECONDS deve ser um numero finito >= 0, "
+                f"obtido {interval_raw!r}."
             )
         updates["interval_seconds"] = interval
     if not updates:
