@@ -26,15 +26,24 @@ from zettel.hashing import (
     short_hash,
 )
 from zettel.index import VectorIndex
-from zettel.markdown_fences import _H2_RE, h2_section, headings_outside_fences, unclosed_fence
+from zettel.markdown_fences import (
+    _H2_RE,
+    h2_section,
+    headings_outside_fences,
+    iter_fenced_spans,
+    offset_is_fenced,
+    unclosed_fence,
+)
 from zettel.note_content import thesis_from_permanent_note
 from zettel.schemas import PermanentNoteCandidate
 from zettel.state import StateDB
 from zettel.stored_path import open_stored, store_vault
 from zettel.time import now_vault_iso
 from zettel.vault import (
+    MalformedManagedBlock,
     compose_note,
     frontmatter_json,
+    malformed_managed_blocks,
     parse_frontmatter_strict,
     read_managed_block,
     safe_write_note,
@@ -119,8 +128,8 @@ def _candidate_theses(body: str) -> list[str]:
     """
     raw = _section(body, "Candidatos a Nota Permanente")
     theses = []
-    for line in re.findall(r"^\s*-\s*\[[ xX]\]\s*(.+)$", raw, re.MULTILINE):
-        line = _SUB_SUFFIX_RE.sub("", line).strip().strip("*").strip()
+    for match in _checklist_matches_outside_fences(raw):
+        line = _SUB_SUFFIX_RE.sub("", match.group(2)).strip().strip("*").strip()
         if line:
             theses.append(line)
     return theses
@@ -778,6 +787,14 @@ def _replace_h2_section(
 _CHECKLIST_LINE_RE = re.compile(r"^(\s*-\s*\[[ xX]\]\s*)(.+)$", re.MULTILINE)
 
 
+def _checklist_matches_outside_fences(text: str) -> list[re.Match[str]]:
+    """Checklist line matches in ``text`` outside CommonMark fenced code blocks."""
+    spans = iter_fenced_spans(text)
+    if not spans:
+        return list(_CHECKLIST_LINE_RE.finditer(text))
+    return [m for m in _CHECKLIST_LINE_RE.finditer(text) if not offset_is_fenced(m.start(), spans)]
+
+
 def _replace_first_candidate(body: str, candidate: str) -> str:
     """Replace only the first checklist thesis in ``## Candidatos a Nota Permanente``."""
     clean = " ".join(candidate.split())
@@ -787,11 +804,13 @@ def _replace_first_candidate(body: str, candidate: str) -> str:
             continue
         end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
         section_raw = body[match.end() : end]
-        if _CHECKLIST_LINE_RE.search(section_raw):
-            updated_section = _CHECKLIST_LINE_RE.sub(
-                lambda m: f"{m.group(1)}**{clean}**",
-                section_raw,
-                count=1,
+        checklist_matches = _checklist_matches_outside_fences(section_raw)
+        if checklist_matches:
+            first = checklist_matches[0]
+            updated_section = (
+                section_raw[: first.start()]
+                + f"{first.group(1)}**{clean}**"
+                + section_raw[first.end() :]
             )
             return body[: match.end()] + updated_section + body[end:]
         stripped = section_raw.strip()
@@ -870,12 +889,18 @@ def update_manual_literature(
 
     content = path.read_text(encoding="utf-8")
     meta, body = parse_frontmatter_strict(content)
-    if str(meta.get("type") or "") != "literature" or not meta.get("chunk_id"):
+    file_chunk_id = str(meta.get("chunk_id") or "")
+    if str(meta.get("type") or "") != "literature" or not file_chunk_id:
         raise ValueError("O arquivo não é uma nota de literatura granular.")
+    if file_chunk_id != chunk_id:
+        raise ValueError("O chunk_id do arquivo não corresponde ao chunk_id informado.")
     if str(meta.get("origin") or "").strip() != "manual":
         raise ValueError(
             "Apenas notas de literatura manuais (origin: manual) podem ser atualizadas."
         )
+    broken = malformed_managed_blocks(content)
+    if broken:
+        raise MalformedManagedBlock(broken[0], "marcadores malformados")
 
     source_id = str(meta.get("source_id") or chunk.get("source_id") or "")
     source = db.get_source(source_id) if source_id else None
@@ -951,6 +976,9 @@ def update_manual_literature(
             ignored.append("characters")
 
     if updated:
+        broken_after = malformed_managed_blocks(body)
+        if broken_after:
+            raise MalformedManagedBlock(broken_after[0], "marcadores malformados")
         meta["updated_at"] = now_vault_iso(cfg.vault_timezone)
         safe_write_note(path, meta, body)
         adopt_manual_literature(cfg, db, None, path, meta, body)

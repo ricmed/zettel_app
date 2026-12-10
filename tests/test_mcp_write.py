@@ -543,3 +543,111 @@ def test_atualizar_literatura_reflective_source_writes_frontmatter(tmp_path, mon
         assert meta["reading_mode"] == "reflexao"
         assert meta["reflection_kind"] == "metafora"
         assert meta["characters"] == ["Brás Cubas", "Virgília"]
+
+
+def test_atualizar_literatura_guards_chunk_id_fenced_checklist_and_other_managed_blocks(
+    tmp_path, monkeypatch
+):
+    from zettel.markdown_fences import h2_section
+    from zettel.state import StateDB
+    from zettel.vault import parse_frontmatter
+
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        src = _call(client, "cadastrar_fonte", {"title": "Obra Segura", "authors": "Autor"})
+        source_id = src["structuredContent"]["source_id"]
+
+        lit_a = _call(
+            client,
+            "cadastrar_literatura",
+            {
+                "source_id": source_id,
+                "topic": "Nota A",
+                "candidate": "Tese real.",
+                "excerpt": "Trecho A.",
+            },
+        )
+        lit_b = _call(
+            client,
+            "cadastrar_literatura",
+            {
+                "source_id": source_id,
+                "topic": "Nota B",
+                "candidate": "Tese B intacta.",
+                "excerpt": "Trecho B.",
+            },
+        )
+        chunk_a = lit_a["structuredContent"]["chunk_id"]
+        chunk_b = lit_b["structuredContent"]["chunk_id"]
+        path_a = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit_a["structuredContent"]["path_name"])
+        )
+        path_b = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit_b["structuredContent"]["path_name"])
+        )
+
+        # 1. Fenced checklist example before the real candidate must be ignored.
+        raw_a = path_a.read_text(encoding="utf-8")
+        raw_a = raw_a.replace(
+            "- [ ] **Tese real.**",
+            "```markdown\n- [ ] **Exemplo cercado.**\n```\n\n- [ ] **Tese real.**",
+        )
+        path_a.write_text(raw_a, encoding="utf-8", newline="\n")
+
+        upd_fenced = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": chunk_a, "candidate": "Tese real atualizada."},
+        )
+        assert upd_fenced["isError"] is False, upd_fenced
+        cand_sec = h2_section(
+            parse_frontmatter(path_a.read_text(encoding="utf-8"))[1],
+            "Candidatos a Nota Permanente",
+        )
+        assert "```markdown\n- [ ] **Exemplo cercado.**\n```" in cand_sec
+        assert "- [ ] **Tese real atualizada.**" in cand_sec
+        assert "- [ ] **Tese real.**" not in cand_sec
+
+        db = StateDB(tmp_path / "state.db")
+        try:
+            row_a = db.get_chunk(chunk_a)
+            assert row_a is not None
+            assert [c["thesis"] for c in json.loads(row_a["summary_json"])["candidates"]] == [
+                "Tese real atualizada."
+            ]
+
+            # 2. Stale literature_note_path pointing to another chunk_id must abort before writing.
+            row_b = db.get_chunk(chunk_b)
+            assert row_b is not None
+            db.conn.execute(
+                "UPDATE chunks SET literature_note_path = ? WHERE chunk_id = ?",
+                (row_b["literature_note_path"], chunk_a),
+            )
+            db.conn.commit()
+        finally:
+            db.close()
+
+        before_b = path_b.read_bytes()
+        mismatch = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": chunk_a, "summary": "Não pode gravar na Nota B."},
+        )
+        assert mismatch["isError"] is True
+        assert "chunk_id" in mismatch["content"][0]["text"]
+        assert path_b.read_bytes() == before_b
+
+        # 3. Malformed auto-candidate-quotes aborts even when only summary is updated (ADR-064).
+        broken_b = path_b.read_text(encoding="utf-8").replace(
+            "<!-- zettel:auto-candidate-quotes:end -->", ""
+        )
+        path_b.write_text(broken_b, encoding="utf-8", newline="\n")
+        broken_b_bytes = path_b.read_bytes()
+
+        malformed_other = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": chunk_b, "summary": "Não pode reescrever nota quebrada."},
+        )
+        assert malformed_other["isError"] is True
+        assert "malformado" in malformed_other["content"][0]["text"]
+        assert path_b.read_bytes() == broken_b_bytes
