@@ -46,7 +46,7 @@ Omit empty sections. Infer:
 | Flag | Values | How |
 | --- | --- | --- |
 | `--priority` | `Low`…`Critical` | user uses low, medium, high, or critical |
-| `--area` | `cli` `extract` `harvest` `ask` `evals` | module touched |
+| `--area` | `cli` `extract` `harvest` `ask` `evals` `web` | module touched |
 | `--parent` | default `#id` | create a epic name; `--no-parent` if they say it is a new epic or unrelated |
 | `--milestone` | None. Create one. | `--no-milestone` if unrelated to that roadmap |
 
@@ -67,7 +67,7 @@ python tools/gh_project_task.py add \
 
 On this machine the venv interpreter is also fine: `.venv/Scripts/python.exe tools/gh_project_task.py add ...`
 
-Requires `gh` with scopes `repo` and `project`. If `gh` fails on `read:project` / `project`, tell the user to run:
+Uses Python's HTTP client with `GH_TOKEN`/`GITHUB_TOKEN` or local `gh auth token` (with `repo` and `project` scopes), so it works inside proxy sandboxes. If the token lacks `read:project` / `project`, tell the user to run:
 
 ```bash
 gh auth refresh -s repo -s project -s read:project -s read:org

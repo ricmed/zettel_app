@@ -1,28 +1,35 @@
-# -*- coding: utf-8 -*-
 """Add one GitHub issue to the Zettel Project (Tarefas - Agent Skills).
 
-Requires `gh` authenticated with scopes: repo, project, read:project.
+Uses Python's stdlib HTTP client so system/sandbox proxy and CA env vars
+(``https_proxy``, ``SSL_CERT_FILE``, ``REQUESTS_CA_BUNDLE``) are honored on
+Windows as well as Linux/macOS. Auth token is read from ``GH_TOKEN``,
+``GITHUB_TOKEN``, or locally via ``gh auth token``.
 
 Examples:
   python tools/gh_project_task.py add --title "Corrigir paging MD" --priority p4 --area harvest
-  python tools/gh_project_task.py add --title "..." --body-file body.md --parent 10 --label enhancement
+  python tools/gh_project_task.py add --title "..." --body-file body.md --parent 10
 """
+
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import shutil
+import ssl
 import subprocess
 import sys
-import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
+
+GITHUB_API_BASE = "https://api.github.com"
 
 DEFAULT_REPO = os.environ.get("ZETTEL_GH_REPO", "ricmed/zettel_app")
 DEFAULT_OWNER = os.environ.get("ZETTEL_GH_OWNER", "ricmed")
 DEFAULT_PROJECT_NUMBER = int(os.environ.get("ZETTEL_GH_PROJECT", "3"))
-DEFAULT_MILESTONE = os.environ.get(
-    "ZETTEL_GH_MILESTONE", "Agent Skills & progressive disclosure"
-)
+DEFAULT_MILESTONE = os.environ.get("ZETTEL_GH_MILESTONE", "Agent Skills & progressive disclosure")
 DEFAULT_PARENT = os.environ.get("ZETTEL_GH_PARENT", "10")
 DEFAULT_STATUS = "Todo"
 
@@ -37,54 +44,170 @@ AREA_LABELS = {
 }
 
 
-def run(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
-    proc = subprocess.run(
-        args, check=False, text=True, encoding="utf-8", capture_output=True,
+class GitHubTaskError(RuntimeError):
+    """Error raised when a GitHub API or local credential operation fails."""
+
+
+class GitHubAPIError(GitHubTaskError):
+    """HTTP error returned by the GitHub REST or GraphQL API."""
+
+    def __init__(self, status: int, message: str, body: str = "") -> None:
+        super().__init__(message)
+        self.status = status
+        self.body = body
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """Build an SSLContext honoring custom CA bundle env vars if set."""
+    cafile = (
+        os.environ.get("SSL_CERT_FILE")
+        or os.environ.get("REQUESTS_CA_BUNDLE")
+        or os.environ.get("CURL_CA_BUNDLE")
     )
-    if check and proc.returncode != 0:
-        sys.stderr.write(f"CMD FAILED: {' '.join(args)}\n{proc.stderr}\n{proc.stdout}\n")
-        proc.check_returncode()
-    return proc
+    if cafile:
+        return ssl.create_default_context(cafile=cafile)
+    return ssl.create_default_context()
+
+
+def get_github_token() -> str:
+    """Return a GitHub token from env vars or local ``gh auth token``."""
+    token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+    if token:
+        return token
+
+    gh_bin = shutil.which("gh")
+    if gh_bin:
+        proc = subprocess.run(  # noqa: S603
+            [gh_bin, "auth", "token"],
+            check=False,
+            text=True,
+            encoding="utf-8",
+            capture_output=True,
+        )
+        token = (proc.stdout or "").strip()
+        if proc.returncode == 0 and token:
+            return token
+
+    raise GitHubTaskError(
+        "GitHub token not found. Set GH_TOKEN / GITHUB_TOKEN or run `gh auth login`."
+    )
+
+
+def _http_json(
+    method: str,
+    url: str,
+    *,
+    payload: dict | None = None,
+    token: str | None = None,
+) -> dict | list:
+    if not url.startswith("https://"):
+        raise GitHubTaskError(f"Unsupported URL scheme: {url}")
+
+    resolved_token = token or get_github_token()
+    headers = {
+        "Authorization": f"Bearer {resolved_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "zettel-gh-project-task",
+    }
+    data: bytes | None = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json; charset=utf-8"
+        data = json.dumps(payload).encode("utf-8")
+
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310
+    try:
+        with urllib.request.urlopen(req, context=_ssl_context(), timeout=30) as resp:  # noqa: S310
+            raw = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        raise GitHubAPIError(
+            exc.code,
+            f"GitHub API {method} {url} -> {exc.code}: {err_body}",
+            err_body,
+        ) from exc
+
+    return json.loads(raw) if raw else {}
+
+
+def rest(
+    method: str,
+    path: str,
+    *,
+    payload: dict | None = None,
+    params: dict[str, str] | None = None,
+) -> dict | list:
+    """Execute a GitHub REST API request and parse its JSON response."""
+    url = f"{GITHUB_API_BASE}/{path.lstrip('/')}"
+    if params:
+        url = f"{url}?{urllib.parse.urlencode(params)}"
+    return _http_json(method, url, payload=payload)
 
 
 def graphql(query: str, variables: dict) -> dict:
-    args = ["gh", "api", "graphql", "-f", f"query={query}"]
-    for key, value in variables.items():
-        if isinstance(value, bool):
-            args.extend(["-F", f"{key}={str(value).lower()}"])
-        else:
-            args.extend(["-f", f"{key}={value}"])
-    data = json.loads(run(args).stdout)
+    """Execute a GitHub GraphQL query or mutation and return ``data``."""
+    data = _http_json(
+        "POST",
+        f"{GITHUB_API_BASE}/graphql",
+        payload={"query": query, "variables": variables},
+    )
+    if not isinstance(data, dict):
+        raise GitHubTaskError(f"Unexpected GraphQL response: {data!r}")
     if data.get("errors"):
-        raise RuntimeError(json.dumps(data["errors"], indent=2))
+        raise GitHubTaskError(json.dumps(data["errors"], indent=2))
     return data["data"]
 
 
+def _format_issue(data: dict) -> dict:
+    return {
+        "number": data["number"],
+        "url": data["html_url"],
+        "title": data["title"],
+        "databaseId": data["id"],
+        "nodeId": data["node_id"],
+    }
+
+
 def issue_payload(repo: str, number: int) -> dict:
-    view = json.loads(
-        run(
-            ["gh", "issue", "view", str(number), "--repo", repo, "--json", "number,url,title"]
-        ).stdout
-    )
-    rest = json.loads(run(["gh", "api", f"repos/{repo}/issues/{number}"]).stdout)
-    view["databaseId"] = rest["id"]
-    return view
+    """Fetch a single issue payload by repository and number."""
+    data = rest("GET", f"/repos/{repo}/issues/{number}")
+    if not isinstance(data, dict):
+        raise GitHubTaskError(f"Unexpected issue payload for #{number}: {data!r}")
+    return _format_issue(data)
 
 
 def find_issue_by_title(repo: str, title: str) -> dict | None:
-    listing = json.loads(
-        run(
-            [
-                "gh", "issue", "list", "--repo", repo,
-                "--state", "open", "--limit", "100",
-                "--json", "number,title,url",
-            ]
-        ).stdout
+    """Find an open issue (excluding pull requests) by exact title match."""
+    items = rest(
+        "GET",
+        f"/repos/{repo}/issues",
+        params={"state": "open", "per_page": "100"},
     )
-    for item in listing:
-        if item["title"] == title:
-            return issue_payload(repo, item["number"])
+    if not isinstance(items, list):
+        raise GitHubTaskError(f"Unexpected issue listing response: {items!r}")
+    for item in items:
+        if "pull_request" in item:
+            continue
+        if item.get("title") == title:
+            return _format_issue(item)
     return None
+
+
+def resolve_milestone_number(repo: str, milestone: str) -> int:
+    """Resolve a milestone title or numeric string to its GitHub milestone number."""
+    if milestone.isdigit():
+        return int(milestone)
+    for state in ("open", "all"):
+        items = rest(
+            "GET",
+            f"/repos/{repo}/milestones",
+            params={"state": state, "per_page": "100"},
+        )
+        if isinstance(items, list):
+            for item in items:
+                if item.get("title") == milestone:
+                    return int(item["number"])
+    raise GitHubTaskError(f"Milestone not found in {repo}: {milestone}")
 
 
 def create_issue(
@@ -94,102 +217,148 @@ def create_issue(
     labels: list[str],
     milestone: str | None,
 ) -> dict:
+    """Create a GitHub issue, or return an existing open one with the same title."""
     existing = find_issue_by_title(repo, title)
     if existing:
         print(f"issue exists: {existing['url']}", file=sys.stderr)
         return existing
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", suffix=".md", delete=False
-    ) as fh:
-        fh.write(body)
-        path = fh.name
-    args = ["gh", "issue", "create", "--repo", repo, "--title", title, "--body-file", path]
+
+    payload: dict[str, object] = {"title": title, "body": body}
+    if labels:
+        payload["labels"] = labels
     if milestone:
-        args.extend(["--milestone", milestone])
-    for lab in labels:
-        args.extend(["--label", lab])
-    proc = run(args)
-    Path(path).unlink(missing_ok=True)
-    url = proc.stdout.strip()
-    number = int(url.rstrip("/").split("/")[-1])
-    print(f"issue created: {url}", file=sys.stderr)
-    return issue_payload(repo, number)
+        payload["milestone"] = resolve_milestone_number(repo, milestone)
+
+    created = rest("POST", f"/repos/{repo}/issues", payload=payload)
+    if not isinstance(created, dict):
+        raise GitHubTaskError(f"Unexpected create-issue response: {created!r}")
+    issue = _format_issue(created)
+    print(f"issue created: {issue['url']}", file=sys.stderr)
+    return issue
 
 
 def link_sub_issue(repo: str, parent: int, child_database_id: int) -> None:
-    proc = run(
-        [
-            "gh", "api", "--method", "POST",
-            f"repos/{repo}/issues/{parent}/sub_issues",
-            "-F", f"sub_issue_id={child_database_id}",
-        ],
-        check=False,
-    )
-    if proc.returncode != 0:
-        err = (proc.stderr or "") + (proc.stdout or "")
-        if "already" in err.lower() or "duplicate" in err.lower():
+    """Attach a child issue to its parent issue, ignoring duplicate-link errors."""
+    try:
+        rest(
+            "POST",
+            f"/repos/{repo}/issues/{parent}/sub_issues",
+            payload={"sub_issue_id": child_database_id},
+        )
+    except GitHubAPIError as exc:
+        msg = f"{exc} {exc.body}".lower()
+        if "already" in msg or "duplicate" in msg:
             print(f"sub-issue already linked to #{parent}", file=sys.stderr)
             return
-        sys.stderr.write(err)
-        proc.check_returncode()
+        raise
     print(f"sub-issue linked -> #{parent}", file=sys.stderr)
 
 
-def project_view(owner: str, number: int) -> dict:
-    return json.loads(
-        run(
-            ["gh", "project", "view", str(number), "--owner", owner, "--format", "json"]
-        ).stdout
+def _query_project_v2(owner: str, project_number: int) -> dict:
+    fields_fragment = """
+      id
+      fields(first: 50) {
+        nodes {
+          ... on ProjectV2SingleSelectField {
+            id
+            name
+            options { id name }
+          }
+        }
+      }
+    """
+    for root_field in ("user", "organization"):
+        query = f"""
+        query($owner: String!, $number: Int!) {{
+          {root_field}(login: $owner) {{
+            projectV2(number: $number) {{
+              {fields_fragment}
+            }}
+          }}
+        }}
+        """
+        try:
+            data = graphql(query, {"owner": owner, "number": project_number})
+        except GitHubTaskError:
+            if root_field == "organization":
+                raise
+            continue
+        owner_obj = data.get(root_field) or {}
+        project = owner_obj.get("projectV2")
+        if project:
+            return project
+    raise GitHubTaskError(f"Project #{project_number} not found for owner '{owner}'.")
+
+
+def project_status_info(owner: str, project_number: int, status_name: str) -> tuple[str, str, str]:
+    """Return ``(project_id, status_field_id, status_option_id)`` for a Project v2."""
+    project = _query_project_v2(owner, project_number)
+    nodes = (project.get("fields") or {}).get("nodes") or []
+    status_field_obj = next((f for f in nodes if f and f.get("name") == "Status"), None)
+    if not status_field_obj:
+        raise GitHubTaskError(f"Status field not found in project #{project_number}.")
+    option = next(
+        (o for o in status_field_obj.get("options", []) if o.get("name") == status_name),
+        None,
     )
+    if not option:
+        raise GitHubTaskError(
+            f"Status option '{status_name}' not found in project #{project_number}."
+        )
+    return project["id"], status_field_obj["id"], option["id"]
 
 
-def status_field(owner: str, project_number: int, status_name: str) -> tuple[str, str]:
-    fields = json.loads(
-        run(
-            [
-                "gh", "project", "field-list", str(project_number),
-                "--owner", owner, "--format", "json",
-            ]
-        ).stdout
+def issue_already_in_project(repo: str, issue_number: int, project_number: int) -> bool:
+    """Check whether ``issue_number`` is already linked to ``project_number``."""
+    repo_owner, _, repo_name = repo.partition("/")
+    query = """
+    query($repoOwner: String!, $repoName: String!, $issueNumber: Int!) {
+      repository(owner: $repoOwner, name: $repoName) {
+        issue(number: $issueNumber) {
+          projectItems(first: 20) {
+            nodes {
+              project { number }
+            }
+          }
+        }
+      }
+    }
+    """
+    data = graphql(
+        query,
+        {
+            "repoOwner": repo_owner,
+            "repoName": repo_name,
+            "issueNumber": issue_number,
+        },
     )
-    status = next(f for f in fields["fields"] if f["name"] == "Status")
-    option = next(o for o in status["options"] if o["name"] == status_name)
-    return status["id"], option["id"]
+    issue_obj = (data.get("repository") or {}).get("issue") or {}
+    nodes = (issue_obj.get("projectItems") or {}).get("nodes") or []
+    return any((node.get("project") or {}).get("number") == project_number for node in nodes)
 
 
-def issue_already_in_project(owner: str, project_number: int, issue_number: int) -> bool:
-    items = json.loads(
-        run(
-            [
-                "gh", "project", "item-list", str(project_number),
-                "--owner", owner, "--limit", "100", "--format", "json",
-            ]
-        ).stdout
-    )
-    for item in items.get("items", []):
-        content = item.get("content") or {}
-        if content.get("number") == issue_number:
-            return True
-    return False
-
-
-def add_to_project(owner: str, project_number: int, issue_url: str) -> str:
-    data = json.loads(
-        run(
-            [
-                "gh", "project", "item-add", str(project_number),
-                "--owner", owner, "--url", issue_url, "--format", "json",
-            ]
-        ).stdout
-    )
-    item_id = data.get("id") or data.get("itemId")
+def add_to_project(project_id: str, content_id: str) -> str:
+    """Add an issue node to a Project v2 board and return the created item ID."""
+    query = """
+    mutation($projectId: ID!, $contentId: ID!) {
+      addProjectV2ItemById(input: {
+        projectId: $projectId
+        contentId: $contentId
+      }) {
+        item { id }
+      }
+    }
+    """
+    data = graphql(query, {"projectId": project_id, "contentId": content_id})
+    item_id = ((data.get("addProjectV2ItemById") or {}).get("item") or {}).get("id")
     if not item_id:
-        raise RuntimeError(f"project item-add returned no id: {data}")
+        raise GitHubTaskError(f"addProjectV2ItemById returned no id: {data}")
     print(f"project item: {item_id}", file=sys.stderr)
     return item_id
 
 
 def set_status(project_id: str, item_id: str, field_id: str, option_id: str) -> None:
+    """Update a Project v2 item's single-select Status field."""
     query = """
     mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {
       updateProjectV2ItemFieldValue(input: {
@@ -200,15 +369,19 @@ def set_status(project_id: str, item_id: str, field_id: str, option_id: str) -> 
       }) { projectV2Item { id } }
     }
     """
-    graphql(query, {
-        "projectId": project_id,
-        "itemId": item_id,
-        "fieldId": field_id,
-        "optionId": option_id,
-    })
+    graphql(
+        query,
+        {
+            "projectId": project_id,
+            "itemId": item_id,
+            "fieldId": field_id,
+            "optionId": option_id,
+        },
+    )
 
 
 def collect_labels(args: argparse.Namespace) -> list[str]:
+    """Deduplicate priority, area, extra, and type labels preserving order."""
     labels: list[str] = []
     if args.priority:
         labels.append(PRIORITY_LABELS[args.priority])
@@ -227,6 +400,7 @@ def collect_labels(args: argparse.Namespace) -> list[str]:
 
 
 def read_body(args: argparse.Namespace) -> str:
+    """Read the issue markdown body from file, argument, or stdin."""
     if args.body_file:
         return Path(args.body_file).read_text(encoding="utf-8")
     if args.body:
@@ -237,6 +411,7 @@ def read_body(args: argparse.Namespace) -> str:
 
 
 def cmd_add(args: argparse.Namespace) -> int:
+    """Create or reuse an issue, link optional parent, and pin it to the Project."""
     body = read_body(args).strip() or args.title
     labels = collect_labels(args)
     milestone = None if args.no_milestone else args.milestone
@@ -246,11 +421,10 @@ def cmd_add(args: argparse.Namespace) -> int:
     if parent:
         link_sub_issue(args.repo, int(parent), int(issue["databaseId"]))
 
-    if not issue_already_in_project(args.owner, args.project, issue["number"]):
-        item_id = add_to_project(args.owner, args.project, issue["url"])
-        proj = project_view(args.owner, args.project)
-        field_id, option_id = status_field(args.owner, args.project, args.status)
-        set_status(proj["id"], item_id, field_id, option_id)
+    if not issue_already_in_project(args.repo, issue["number"], args.project):
+        project_id, field_id, option_id = project_status_info(args.owner, args.project, args.status)
+        item_id = add_to_project(project_id, issue["nodeId"])
+        set_status(project_id, item_id, field_id, option_id)
         print(f"status {args.status}: #{issue['number']}", file=sys.stderr)
     else:
         print(f"already in project: #{issue['number']}", file=sys.stderr)
@@ -268,6 +442,7 @@ def cmd_add(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser."""
     parser = argparse.ArgumentParser(
         description="Create a GitHub issue and add it to the Zettel Project board.",
     )
@@ -278,19 +453,24 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--body", default="", help="Markdown body (or pipe stdin / --body-file)")
     add.add_argument("--body-file", help="Path to markdown body")
     add.add_argument(
-        "--priority", choices=sorted(PRIORITY_LABELS),
+        "--priority",
+        choices=sorted(PRIORITY_LABELS),
         help="Adds label priority:pN",
     )
     add.add_argument(
-        "--area", choices=sorted(AREA_LABELS),
+        "--area",
+        choices=sorted(AREA_LABELS),
         help="Adds label area:<name>",
     )
     add.add_argument(
-        "--label", action="append", default=[],
+        "--label",
+        action="append",
+        default=[],
         help="Extra label (repeatable)",
     )
     add.add_argument(
-        "--type-label", default="enhancement",
+        "--type-label",
+        default="enhancement",
         help="Type label (default: enhancement). Use '' to skip.",
     )
     add.add_argument("--repo", default=DEFAULT_REPO)
@@ -299,7 +479,8 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--milestone", default=DEFAULT_MILESTONE)
     add.add_argument("--no-milestone", action="store_true")
     add.add_argument(
-        "--parent", default=DEFAULT_PARENT,
+        "--parent",
+        default=DEFAULT_PARENT,
         help="Parent epic issue number (default: 10). Empty / --no-parent to skip.",
     )
     add.add_argument("--no-parent", action="store_true")
@@ -309,6 +490,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint."""
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.type_label == "":
