@@ -37,6 +37,24 @@ def test_format_local_datetime_from_utc():
     assert shown == "15/03/2026 12:30"
 
 
+def test_format_local_datetime_accepts_the_datetime_yaml_reads():
+    """Frontmatter timestamps come back as datetime, not text (#book detail)."""
+    import yaml
+
+    loaded = yaml.safe_load("created_at: 2026-03-15T15:30:00+00:00")
+    assert isinstance(loaded["created_at"], datetime)
+    shown = format_local_datetime(loaded["created_at"], "America/Sao_Paulo", style="date")
+    assert shown == "15/03/2026"
+
+
+def test_format_local_datetime_accepts_a_yaml_date():
+    import yaml
+
+    loaded = yaml.safe_load("updated_at: 2026-03-15")
+    shown = format_local_datetime(loaded["updated_at"], "America/Sao_Paulo", style="date")
+    assert shown == "15/03/2026"
+
+
 def test_format_local_datetime_date_style():
     utc = datetime(2026, 3, 15, 15, 30, tzinfo=UTC).isoformat()
     assert format_local_datetime(utc, "America/Sao_Paulo", style="date") == "15/03/2026"
