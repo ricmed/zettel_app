@@ -967,3 +967,61 @@ def test_a_resumed_article_is_never_expired(tmp_path: Path):
     finally:
         worker._articles.pop("art").db.close()
         db.close()
+
+
+def test_web_worker_releases_oplock_before_marking_job_terminal(tmp_path: Path, monkeypatch):
+    """A client polling /api/jobs/{id} must find data/zettel.lock already free."""
+    from zettel.oplock import OperationLock, lock_holder, lock_path
+    from zettel.web_app import ConfigCache
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"state_db_path: {tmp_path / 'state.db'}\n"
+        f"chroma_path: {tmp_path / 'chroma'}\n"
+        f"cache_path: {tmp_path / 'cache'}\n",
+        encoding="utf-8",
+    )
+    worker = WebWorker(ConfigCache(config))
+    cfg = worker.config.get()
+
+    holders_at_terminal: list[tuple[str, dict | None]] = []
+    real_update = StateDB.update_web_job
+
+    def spy_update(self, job_id: str, **kwargs):
+        if kwargs.get("state") in {"succeeded", "failed"}:
+            holders_at_terminal.append((kwargs["state"], lock_holder(lock_path(cfg))))
+        return real_update(self, job_id, **kwargs)
+
+    monkeypatch.setattr(StateDB, "update_web_job", spy_update)
+
+    db = StateDB(cfg.state_db_path)
+    try:
+        assert db.create_web_job("ok-job", "summarize", {})
+    finally:
+        db.close()
+
+    monkeypatch.setattr(WebWorker, "_dispatch", staticmethod(lambda *a, **k: {"ok": True}))
+    lock = OperationLock(lock_path(cfg))
+    lock.acquire("summarize", "web")
+    try:
+        worker._execute("ok-job", lock=lock)
+    finally:
+        lock.release()
+
+    db = StateDB(cfg.state_db_path)
+    try:
+        assert db.create_web_job("fail-job", "summarize", {})
+    finally:
+        db.close()
+
+    def fail_dispatch(*a, **k):
+        raise UserFacingError("falha simulada")
+
+    monkeypatch.setattr(WebWorker, "_dispatch", staticmethod(fail_dispatch))
+    lock.acquire("summarize", "web")
+    try:
+        worker._execute("fail-job", lock=lock)
+    finally:
+        lock.release()
+
+    assert holders_at_terminal == [("succeeded", None), ("failed", None)]

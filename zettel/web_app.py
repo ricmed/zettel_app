@@ -800,7 +800,7 @@ class WebWorker:
                 self._wake.wait(timeout=_LOCK_RETRY_SECONDS)
                 continue
             try:
-                self._execute(job["job_id"])
+                self._execute(job["job_id"], lock=lock)
             finally:
                 lock.release()
 
@@ -921,7 +921,7 @@ class WebWorker:
             db.close()
         return released
 
-    def _execute(self, job_id: str) -> None:
+    def _execute(self, job_id: str, lock: Any = None) -> None:
         # A private copy: a long job never sees a config edited halfway through.
         cfg = self.config.get().model_copy(deep=True)
         db = StateDB(cfg.state_db_path)
@@ -939,6 +939,9 @@ class WebWorker:
         run_link = current_web_job.set(job_id)
         pre_sync_snapshot = snapshot_vault(cfg.vault_path) if operation == "sync" else None
         result: dict[str, Any] | None = None
+        succeeded = False
+        final_update: dict[str, Any] | None = None
+        final_event: tuple[str, str] | None = None
         try:
             progress.emit(ProgressEvent("starting", f"Iniciando {operation}."))
             from zettel.config import env_file_path
@@ -957,39 +960,37 @@ class WebWorker:
                 publish_download=lambda path, job=job_id: self._store_download(job, path),
                 forget_session=self.forget_session,
             )
-            db.update_web_job(
-                job_id,
-                state="succeeded",
-                phase="completed",
-                message="Operação concluída.",
-                result=result or {},
-                finished=True,
-            )
-            db.add_web_job_event(job_id, "completed", message="Operação concluída.")
+            succeeded = True
+            final_update = {
+                "state": "succeeded",
+                "phase": "completed",
+                "message": "Operação concluída.",
+                "result": result or {},
+                "finished": True,
+            }
+            final_event = ("completed", "Operação concluída.")
         except JobParked as parked:
             self._parked_since[job_id] = self._clock()
-            db.update_web_job(
-                job_id,
-                state="awaiting_input",
-                phase=parked.phase,
-                message=parked.message,
-                result=parked.result,
-            )
-            db.add_web_job_event(job_id, parked.phase, message=parked.message)
+            final_update = {
+                "state": "awaiting_input",
+                "phase": parked.phase,
+                "message": parked.message,
+                "result": parked.result,
+            }
+            final_event = (parked.phase, parked.message)
         except (UserFacingError, LLMUnavailableError) as exc:
             logger.warning("Trabalho web %s falhou: %s", job_id, exc)
             message = safe_error(exc)
-            payload = getattr(exc, "result", None)
-            db.update_web_job(
-                job_id,
-                state="failed",
-                phase="failed",
-                message=message,
-                result=payload if isinstance(payload, dict) else None,
-                error_message=message,
-                finished=True,
-            )
-            db.add_web_job_event(job_id, "failed", message=message)
+            err_payload = getattr(exc, "result", None)
+            final_update = {
+                "state": "failed",
+                "phase": "failed",
+                "message": message,
+                "result": err_payload if isinstance(err_payload, dict) else None,
+                "error_message": message,
+                "finished": True,
+            }
+            final_event = ("failed", message)
         except Exception as exc:  # worker must survive a failed job
             ref = secrets.token_hex(4)
             logger.error(
@@ -1000,47 +1001,57 @@ class WebWorker:
                 traceback.format_exc(),
             )
             message = safe_error(exc, ref=ref)
-            db.update_web_job(
-                job_id,
-                state="failed",
-                phase="failed",
-                message=message,
-                error_message=message,
-                finished=True,
-            )
-            db.add_web_job_event(job_id, "failed", message=message)
+            final_update = {
+                "state": "failed",
+                "phase": "failed",
+                "message": message,
+                "error_message": message,
+                "finished": True,
+            }
+            final_event = ("failed", message)
         finally:
             current_web_job.reset(run_link)
-            succeeded = (db.get_web_job(job_id) or {}).get("state") == "succeeded"
             from zettel.harvester.prepared import remove_preparation
 
             try:
+                if final_event is not None:
+                    db.add_web_job_event(job_id, final_event[0], message=final_event[1])
                 for unusable_id in db.discard_unavailable_web_harvest_reviews():
                     try:
                         remove_preparation(cfg, unusable_id)
                     except OSError:
                         logger.warning("Não foi possível limpar a preparação %s", unusable_id)
-            finally:
-                db.close()
-            for path in (phrase_path, archive_path):
-                if path is not None:
-                    path.unlink(missing_ok=True)
-            if succeeded and operation == "sync":
-                from zettel.vault_watch import absorb_sync_writes
+                for path in (phrase_path, archive_path):
+                    if path is not None:
+                        path.unlink(missing_ok=True)
+                if succeeded and operation == "sync":
+                    from zettel.vault_watch import absorb_sync_writes
 
-                written = set((result or {}).get("vault_writes") or [])
-                post_sync = snapshot_vault(cfg.vault_path)
-                self._watcher.reset(
-                    cfg.vault_path,
-                    baseline=absorb_sync_writes(pre_sync_snapshot or {}, post_sync, written),
-                )
-            elif succeeded and operation == "restore":
-                self._watcher.reset(cfg.vault_path)
-            if succeeded and operation == "harvest" and payload.get("review_id"):
+                    written = set((result or {}).get("vault_writes") or [])
+                    post_sync = snapshot_vault(cfg.vault_path)
+                    self._watcher.reset(
+                        cfg.vault_path,
+                        baseline=absorb_sync_writes(pre_sync_snapshot or {}, post_sync, written),
+                    )
+                elif succeeded and operation == "restore":
+                    self._watcher.reset(cfg.vault_path)
+                if succeeded and operation == "harvest" and payload.get("review_id"):
+                    try:
+                        remove_preparation(cfg, payload["review_id"])
+                    except OSError:
+                        logger.warning(
+                            "Não foi possível limpar a preparação %s", payload["review_id"]
+                        )
+            finally:
                 try:
-                    remove_preparation(cfg, payload["review_id"])
-                except OSError:
-                    logger.warning("Não foi possível limpar a preparação %s", payload["review_id"])
+                    # Release the OS lock before exposing the terminal state so a
+                    # caller polling /api/jobs/{id} never hits 409 on its next POST.
+                    if lock is not None:
+                        lock.release()
+                    if final_update is not None:
+                        db.update_web_job(job_id, **final_update)
+                finally:
+                    db.close()
 
     @staticmethod
     def _dispatch(

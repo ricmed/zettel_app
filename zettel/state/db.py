@@ -64,9 +64,8 @@ class StateDB(*MIXINS):
 
     def _connect(self) -> None:
         """Open ``db_path`` and apply the schema. ``reopen`` uses the same path."""
-        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.execute("PRAGMA foreign_keys=ON;")
         self.conn.execute(f"PRAGMA journal_size_limit={_WAL_JOURNAL_SIZE_LIMIT};")
         self.conn.create_function("zfold", 1, fold, deterministic=True)
@@ -77,6 +76,7 @@ class StateDB(*MIXINS):
         if cached_fts is not None:
             self.fts_enabled = cached_fts
             return
+        self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.executescript(SCHEMA_SQL)
         self.conn.commit()
         self._ensure_source_reader_columns()
