@@ -40,7 +40,7 @@ No modo Plan, todo plano inclui a seção **Branch, tarefas e commits** já pree
       --no-milestone
     ```
 - **Hierarquia**: crie Epics, Milestones, tarefas-pai e vincule sub-issues conforme a necessidade.
-- **Limitação no terminal sandbox do Antigravity (Windows)**: se `gh.exe` falhar com `x509: certificate signed by unknown authority` ao passar pelo proxy local (porque Go no Windows ignora `SSL_CERT_FILE`), **não** desabilite TLS nem contorne o proxy; crie a issue via MCP `github` (`issue_write`) e informe ao usuário o comando idempotente `tools/gh_project_task.py add --title "..."` para fixar a issue já existente no Project #3 a partir do terminal local.
+- **Limitação no terminal sandbox do Antigravity (Windows)**: `tools/gh_project_task.py` usa cliente HTTP Python (`urllib` + `SSL_CERT_FILE`) com token local (`GH_TOKEN`/`GITHUB_TOKEN` ou `gh auth token`) e funciona normalmente dentro do sandbox. Já comandos diretos de rede do `gh.exe` (como `gh pr create` e `gh issue comment`) ainda falham com `x509: certificate signed by unknown authority` no proxy local; nesses casos, use o MCP `github` (`create_pull_request`, `add_issue_comment`, `sub_issue_write`).
 
 ## 4. Contexto e Conformidade Arquitetural
 

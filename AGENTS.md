@@ -83,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
   - `entrega.md` (`always_on`): ponteiro para `CONTRIBUTING.md` (mantenha sincronizado com `.cursor/rules/entrega.mdc`).
   - `python-ruff.md` (`glob: **/*.py`): estilo Python/Ruff e comandos de verificação (mantenha sincronizado com `.cursor/rules/python-ruff.mdc`).
 - **Skill `gh-project-task`** (carregada via `.agents/skills.json` → `.cursor/skills/gh-project-task/SKILL.md`): obrigatória para criar cards no **Project #3 (`Zettel - Board`)** via `tools/gh_project_task.py`.
-- **MCP `github`**: use para consultar/comentar issues, vincular sub-issues e abrir/revisar PRs (seguindo `.github/pull_request_template.md`). No terminal sandbox do Windows, se `gh.exe` falhar com erro TLS `x509` do proxy local, use `issue_write` / `add_issue_comment` do MCP `github` e peça ao usuário rodar `tools/gh_project_task.py add --title "..."` localmente para fixar no Project #3.
+- **MCP `github`**: use para consultar/comentar issues, vincular sub-issues e abrir/revisar PRs (seguindo `.github/pull_request_template.md`). No terminal sandbox do Windows, comandos diretos de rede do `gh.exe` falham com erro TLS `x509` do proxy local — prefira o MCP `github` para PRs/comentários, enquanto `tools/gh_project_task.py` funciona nativamente via HTTP Python.
 - **MCP `context7`**: consulte docs atualizadas de bibliotecas (`FastAPI`, `Typer`, `Pydantic`, `ChromaDB`, `Docling`, `LangGraph`, `LiteLLM`).
 - **Skill global `adrs-management`**: use ao criar, auditar, renumerar ou vincular ADRs em `docs/adrs/`.
 - **Plugin opcional `.agents/plugins/zettel-mcp/`**: conecta ao endpoint `/mcp` local (`http://127.0.0.1:5000/mcp`, ADR-073) após preencher `ZETTEL_MCP_TOKEN` e habilitar o plugin na UI do Antigravity.
