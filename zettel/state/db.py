@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 from pathlib import Path
 
 from zettel.search_terms import fold
@@ -26,6 +27,10 @@ from zettel.state.sources import SourcesMixin
 from zettel.state.web import WebMixin
 
 logger = logging.getLogger(__name__)
+
+_SCHEMA_LOCK = threading.Lock()
+_SCHEMA_READY: dict[Path, tuple[tuple[int, int], int, bool]] = {}
+_WAL_JOURNAL_SIZE_LIMIT = 16 * 1024 * 1024  # 16 MiB
 
 # The mixins in pipeline order. `tests/test_state_package.py` checks that no two
 # of them define the same attribute, since the MRO would silently shadow one.
@@ -63,10 +68,15 @@ class StateDB(*MIXINS):
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.execute("PRAGMA foreign_keys=ON;")
+        self.conn.execute(f"PRAGMA journal_size_limit={_WAL_JOURNAL_SIZE_LIMIT};")
         self.conn.create_function("zfold", 1, fold, deterministic=True)
         # Triggers installed by sqlite-sync call cloudsync_* on every write.
         # The extension has to be on the connection before those triggers run.
         self._load_cloudsync()
+        cached_fts = self._cached_fts_state()
+        if cached_fts is not None:
+            self.fts_enabled = cached_fts
+            return
         self.conn.executescript(SCHEMA_SQL)
         self.conn.commit()
         self._ensure_source_reader_columns()
@@ -74,6 +84,46 @@ class StateDB(*MIXINS):
         self._ensure_run_uid()
         self.drop_legacy_shelf_tables()
         self.fts_enabled = self._init_fts()
+        self._record_schema_ready()
+
+    def _file_identity(self) -> tuple[Path, tuple[int, int]] | None:
+        if str(self.db_path) == ":memory:":
+            return None
+        try:
+            resolved = self.db_path.resolve()
+            st = resolved.stat()
+        except OSError:
+            return None
+        return resolved, (st.st_dev, st.st_ino)
+
+    def _schema_cookie(self) -> int:
+        row = self.conn.execute("PRAGMA schema_version").fetchone()
+        return int(row[0]) if row else 0
+
+    def _cached_fts_state(self) -> bool | None:
+        ident = self._file_identity()
+        if ident is None:
+            return None
+        resolved, file_id = ident
+        cookie = self._schema_cookie()
+        if cookie <= 0:
+            return None
+        with _SCHEMA_LOCK:
+            entry = _SCHEMA_READY.get(resolved)
+        if entry is not None and entry[0] == file_id and entry[1] == cookie:
+            return entry[2]
+        return None
+
+    def _record_schema_ready(self) -> None:
+        ident = self._file_identity()
+        if ident is None:
+            return
+        resolved, file_id = ident
+        cookie = self._schema_cookie()
+        if cookie <= 0:
+            return
+        with _SCHEMA_LOCK:
+            _SCHEMA_READY[resolved] = (file_id, cookie, self.fts_enabled)
 
     def _ensure_source_reader_columns(self) -> None:
         """Colunas de leitor num ``sources`` criado antes desta versão do esquema.
@@ -104,10 +154,12 @@ class StateDB(*MIXINS):
     def _load_cloudsync(self) -> None:
         from zettel.db_sync.extension import CloudSyncError, extension_file, load_cloudsync
 
+        self._cloudsync_loaded = False
         if not extension_file().is_file():
             return
         try:
             load_cloudsync(self.conn)
+            self._cloudsync_loaded = True
         except CloudSyncError:
             logger.warning("sqlite-sync nao carregou; o sync de estado fica indisponivel")
 
@@ -167,7 +219,17 @@ class StateDB(*MIXINS):
         return True
 
     def close(self) -> None:
-        """Close the connection. A second call is a no-op."""
+        """Release sqlite-sync, then close. A second call is a no-op.
+
+        Without ``cloudsync_terminate`` the extension keeps per-table prepared
+        statements alive; ``sqlite3_close_v2`` then leaves a zombie connection
+        holding its page cache and file handles.
+        """
+        if getattr(self, "_cloudsync_loaded", False):
+            from zettel.db_sync.extension import terminate_cloudsync
+
+            terminate_cloudsync(self.conn)
+            self._cloudsync_loaded = False
         try:
             self.conn.close()
         except sqlite3.ProgrammingError:
@@ -179,6 +241,14 @@ class StateDB(*MIXINS):
         Restore replaces ``state.db`` while this object is the worker's
         connection. The next statement has to see the file that was just written.
         """
+        if str(self.db_path) != ":memory:":
+            try:
+                resolved = self.db_path.resolve()
+            except OSError:
+                resolved = None
+            if resolved is not None:
+                with _SCHEMA_LOCK:
+                    _SCHEMA_READY.pop(resolved, None)
         self.close()
         self._connect()
 

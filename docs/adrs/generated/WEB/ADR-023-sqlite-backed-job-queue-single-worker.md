@@ -99,3 +99,7 @@ When external file synchronization (e.g., Syncthing) delivers offline edits into
 ## Addendum (2026-12-05): sync writes are not a new edit (#478)
 
 After a successful `sync`, `absorb_sync_writes` builds the next baseline from the post-sync snapshot and the paths in `run_sync_manual`'s `vault_writes`. A path the sync wrote takes its post-sync stat, so that write does not enqueue another run. A path whose stat changed during the run and that the sync did not write is left out of the baseline, so the next check still sees it. A path that disappeared without the sync deleting it stays at the pre-sync stat, so the removal is still seen. `restore` still adopts the post-restore snapshot.
+
+## Addendum (2026-12-10): decoupled replica clock and idle WAL checkpoint
+
+`WebWorker` now separates the local `VaultWatcher` interval (`web.auto_sync_interval_seconds`, operational `10` s) from the replica pull/push cadence (`effective_interval_seconds(cfg)`, default `60` s via `sync.interval_seconds`). `_maybe_replicate` updates `_last_replicate` in `finally:` so the `60` s pause begins after each replication round finishes rather than overlapping long round-trips, and `_idle_wait_seconds()` caps sleep to the earliest due timer. When idle without holding `data/zettel.lock`, `_maybe_checkpoint_wal` runs a best-effort `PRAGMA wal_checkpoint(TRUNCATE)` every `600` s to keep `state.db-wal` bounded alongside `PRAGMA journal_size_limit`.

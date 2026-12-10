@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 
+import psutil
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from zettel.db_sync import converge, prepare
-from zettel.db_sync.extension import CloudSyncError, load_cloudsync
+from zettel.db_sync.extension import (
+    CloudSyncError,
+    extension_file,
+    load_cloudsync,
+    terminate_cloudsync,
+)
 from zettel.state import StateDB
 
 _SCHEMA = """
@@ -110,6 +117,8 @@ def test_delete_wins_over_a_concurrent_edit_and_the_cache_delete_travels():
     assert right.execute("SELECT call_checksum FROM llm_cache").fetchall() == []
     assert left.execute("PRAGMA foreign_key_check").fetchall() == []
     assert right.execute("PRAGMA foreign_key_check").fetchall() == []
+    terminate_cloudsync(left)
+    terminate_cloudsync(right)
     left.close()
     right.close()
 
@@ -164,6 +173,8 @@ def test_one_payload_opens_every_table_that_rejects_a_null_timestamp():
     import_payload(receiver, export_payload(sender))
     assert receiver.execute("SELECT updated_at FROM notes").fetchone()[0]
     assert receiver.execute("SELECT updated_at FROM mocs").fetchone()[0]
+    terminate_cloudsync(sender)
+    terminate_cloudsync(receiver)
     sender.close()
     receiver.close()
 
@@ -182,6 +193,8 @@ def test_a_null_updated_at_from_the_peer_still_applies():
     import_payload(receiver, export_payload(sender))
     row = receiver.execute("SELECT updated_at FROM notes WHERE note_id='n1'").fetchone()
     assert row[0]
+    terminate_cloudsync(sender)
+    terminate_cloudsync(receiver)
     sender.close()
     receiver.close()
 
@@ -228,6 +241,8 @@ def test_encode_keeps_the_change_log_until_the_peer_acks_it():
         for row in receiver.execute("SELECT note_id, body FROM notes ORDER BY note_id")
     }
     assert bodies == {"n1": "a", "n2": "b"}
+    terminate_cloudsync(sender)
+    terminate_cloudsync(receiver)
     sender.close()
     receiver.close()
 
@@ -266,5 +281,63 @@ def test_random_edits_converge(ops):
     converge(left, right)
     assert _snapshot(left) == _snapshot(right)
     assert left.execute("PRAGMA foreign_key_check").fetchall() == []
+    terminate_cloudsync(left)
+    terminate_cloudsync(right)
     left.close()
     right.close()
+
+
+def test_statedb_open_close_with_prepare_does_not_leak_handles(tmp_path):
+    if not extension_file().is_file():
+        pytest.skip("extensao sqlite-sync ausente")
+    db_path = tmp_path / "state.db"
+    for _ in range(2):
+        db = StateDB(db_path)
+        prepare(db.conn)
+        db.close()
+
+    proc = psutil.Process()
+    before = proc.num_handles() if os.name == "nt" else proc.num_fds()
+    for _ in range(30):
+        db = StateDB(db_path)
+        prepare(db.conn)
+        db.close()
+        db.close()
+    after = proc.num_handles() if os.name == "nt" else proc.num_fds()
+    assert after - before <= 4
+
+
+def test_prepare_skips_already_initialized_tables_and_repairs_relaxed_table(tmp_path):
+    from zettel.db_sync.relax import relax_timestamps
+
+    if not extension_file().is_file():
+        pytest.skip("extensao sqlite-sync ausente")
+    db = StateDB(tmp_path / "state.db")
+    try:
+        prepare(db.conn)
+        seen: list[str] = []
+        db.conn.set_trace_callback(seen.append)
+        prepare(db.conn)
+        db.conn.set_trace_callback(None)
+        assert not any("cloudsync_init" in sql for sql in seen)
+
+        assert relax_timestamps(db.conn, "notes")
+        seen.clear()
+        db.conn.set_trace_callback(seen.append)
+        prepare(db.conn)
+        db.conn.set_trace_callback(None)
+        inits = [sql for sql in seen if sql.startswith("SELECT cloudsync_init(")]
+        assert inits == ["SELECT cloudsync_init('notes', 'cls', 3)"]
+        triggers = {
+            row[0]
+            for row in db.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'"
+            )
+        }
+        assert {
+            "cloudsync_after_insert_notes",
+            "cloudsync_after_update_notes",
+            "cloudsync_after_delete_notes",
+        }.issubset(triggers)
+    finally:
+        db.close()
