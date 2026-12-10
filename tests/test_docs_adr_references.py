@@ -17,6 +17,7 @@ syntax as an example (ADR-031 quotes `![alt](relative/path.png)` to describe
 Obsidian's link forms) without that being a link.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -172,6 +173,8 @@ def test_adr_index_has_one_entry_per_file_with_a_working_link():
 _USER_DOCS = [
     REPO_ROOT / "README.md",
     REPO_ROOT / "CLAUDE.md",
+    REPO_ROOT / "AGENTS.md",
+    REPO_ROOT / "CONTRIBUTING.md",
     REPO_ROOT / "evals" / "README.md",
     *sorted((REPO_ROOT / "docs").glob("*.md")),
 ]
@@ -215,3 +218,42 @@ def test_only_the_adr_index_states_how_many_adrs_there_are():
         if re.search(r"\b\d+\s*(?:%20)?decis(?:õ|%C3%B5)es", doc.read_text(encoding="utf-8"))
     ]
     assert not stale, f"contagem de ADRs fora do ADR-INDEX: {', '.join(stale)}"
+
+
+AGENTS_MD_MAX_BYTES = 24_000
+
+
+def test_agents_md_and_antigravity_configs_are_valid():
+    """Keep AGENTS.md under Antigravity's 24 KB rule limit and validate .agents/ configs."""
+    agents_md = REPO_ROOT / "AGENTS.md"
+    assert agents_md.is_file(), "AGENTS.md ausente na raiz do repositorio"
+    size = len(agents_md.read_bytes())
+    assert size < AGENTS_MD_MAX_BYTES, (
+        f"AGENTS.md tem {size} bytes (limite Antigravity {AGENTS_MD_MAX_BYTES}). "
+        "Mantenha detalhes arquiteturais no CLAUDE.md e ADRs."
+    )
+
+    skills_cfg = json.loads((REPO_ROOT / ".agents" / "skills.json").read_text(encoding="utf-8"))
+    entries = skills_cfg.get("entries", [])
+    assert entries, ".agents/skills.json precisa declarar ao menos uma entrada"
+    for entry in entries:
+        target = REPO_ROOT / entry["path"]
+        assert target.exists(), f"Caminho inexistente em .agents/skills.json: {entry['path']}"
+
+    plugin_dir = REPO_ROOT / ".agents" / "plugins" / "zettel-mcp"
+    plugin_meta = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+    assert plugin_meta.get("name") == "zettel-mcp"
+
+    mcp_cfg = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
+    zettel_srv = mcp_cfg["mcpServers"]["zettel"]
+    assert zettel_srv["headers"]["Authorization"] == "Bearer ${ZETTEL_MCP_TOKEN}"
+    var_names = {v["name"] for v in zettel_srv.get("variables", [])}
+    assert "ZETTEL_MCP_TOKEN" in var_names
+
+    for rule_name in ("entrega.md", "python-ruff.md"):
+        rule_path = REPO_ROOT / ".agents" / "rules" / rule_name
+        assert rule_path.is_file(), f"Regra ausente: {rule_path.relative_to(REPO_ROOT)}"
+        rule_text = rule_path.read_text(encoding="utf-8")
+        assert rule_text.startswith("---\n") and "\ntrigger:" in rule_text, (
+            f"{rule_name} precisa de frontmatter com campo trigger:"
+        )

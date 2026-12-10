@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "zettel": {
+      "url": "http://127.0.0.1:5000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${ZETTEL_MCP_TOKEN}"
+      },
+      "variables": [
+        {
+          "name": "ZETTEL_MCP_TOKEN",
+          "title": "Zettel MCP Bearer Token",
+          "description": "Token puro (sem o prefixo 'Bearer ') configurado em ZETTEL_MCP_TOKEN no .env do servidor Zettel."
+        }
+      ]
+    }
+  }
+}
