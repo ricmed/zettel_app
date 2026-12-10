@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 
@@ -27,13 +27,29 @@ def vault_date_iso(vault_timezone: str) -> str:
 
 
 def format_local_datetime(
-    iso_text: str,
+    iso_text: str | datetime | date,
     vault_timezone: str,
     *,
     style: str = "datetime",
 ) -> str:
-    """Render a timezone-aware ISO string in vault_timezone for the UI."""
-    dt = datetime.fromisoformat(iso_text)
+    """Render a timestamp in vault_timezone for the UI.
+
+    SQLite stores text. ``yaml.safe_load`` of the same frontmatter returns a
+    ``datetime`` (offset present) or a ``date`` (``2026-12-10``). A calendar
+    date is midnight in the vault zone: it is not shifted from another offset,
+    and ``style`` still chooses the date or the date and time.
+    """
+    if isinstance(iso_text, datetime):
+        dt = iso_text
+    elif isinstance(iso_text, date):
+        dt = datetime(
+            iso_text.year,
+            iso_text.month,
+            iso_text.day,
+            tzinfo=ZoneInfo(vault_timezone),
+        )
+    else:
+        dt = datetime.fromisoformat(iso_text)
     if dt.tzinfo is None:
         msg = f"timestamp must be timezone-aware: {iso_text!r}"
         raise ValueError(msg)

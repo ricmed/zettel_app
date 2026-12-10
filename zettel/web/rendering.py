@@ -19,7 +19,7 @@ templates = Jinja2Templates(
 )
 
 
-def _local_dt_filter(iso_text: str, style: str = "datetime") -> str:
+def _local_dt_filter(iso_text: object, style: str = "datetime") -> str:
     if not iso_text:
         return ""
     from zettel.time import format_local_datetime
