@@ -62,16 +62,30 @@ def iter_vault_files(vault: Path) -> list[Path]:
     return sorted(set(found))
 
 
-def load_blob_stats(db: StateDB) -> dict[str, tuple[str, int, int]]:
-    """Return cached ``{path: (sha256, mtime_ns, size)}`` for local binary/hash files."""
-    return {
-        row["path"]: (row["sha256"], int(row["mtime_ns"]), int(row["size"]))
-        for row in db._fetchall("SELECT path, sha256, mtime_ns, size FROM sync_blob_stats")
-    }
+def _vault_prefix(vault: Path) -> str:
+    return f"{vault.resolve().as_posix()}::"
 
 
-def upsert_blob_stat(db: StateDB, rel: str, digest: str, stat_result: os.stat_result) -> None:
-    """Record ``(sha256, mtime_ns, size)`` in the current transaction (caller commits)."""
+def blob_stat_key(vault: Path, rel: str) -> str:
+    return f"{_vault_prefix(vault)}{rel}"
+
+
+def load_blob_stats(db: StateDB, vault: Path) -> dict[str, tuple[str, int, int]]:
+    """Return cached ``{rel_path: (sha256, mtime_ns, size)}`` scoped to ``vault``."""
+    prefix = _vault_prefix(vault)
+    offset = len(prefix)
+    out: dict[str, tuple[str, int, int]] = {}
+    for row in db._fetchall("SELECT path, sha256, mtime_ns, size FROM sync_blob_stats"):
+        key = row["path"]
+        if key.startswith(prefix):
+            out[key[offset:]] = (row["sha256"], int(row["mtime_ns"]), int(row["size"]))
+    return out
+
+
+def upsert_blob_stat(
+    db: StateDB, vault: Path, rel: str, digest: str, stat_result: os.stat_result
+) -> None:
+    """Record ``(sha256, mtime_ns, size)`` scoped to ``vault`` (caller commits)."""
     db.conn.execute(
         """INSERT INTO sync_blob_stats (path, sha256, mtime_ns, size)
            VALUES (?, ?, ?, ?)
@@ -79,12 +93,12 @@ def upsert_blob_stat(db: StateDB, rel: str, digest: str, stat_result: os.stat_re
              sha256=excluded.sha256,
              mtime_ns=excluded.mtime_ns,
              size=excluded.size""",
-        (rel, digest, stat_result.st_mtime_ns, stat_result.st_size),
+        (blob_stat_key(vault, rel), digest, stat_result.st_mtime_ns, stat_result.st_size),
     )
 
 
-def delete_blob_stat(db: StateDB, rel: str) -> None:
-    db.conn.execute("DELETE FROM sync_blob_stats WHERE path=?", (rel,))
+def delete_blob_stat(db: StateDB, vault: Path, rel: str) -> None:
+    db.conn.execute("DELETE FROM sync_blob_stats WHERE path=?", (blob_stat_key(vault, rel),))
 
 
 def capture_vault_files(cfg: AppConfig, db: StateDB) -> None:
@@ -93,7 +107,7 @@ def capture_vault_files(cfg: AppConfig, db: StateDB) -> None:
     known = {
         row["path"]: row["sha256"] for row in db._fetchall("SELECT path, sha256 FROM vault_files")
     }
-    stats = load_blob_stats(db)
+    stats = load_blob_stats(db, vault)
     seen: set[str] = set()
     changed = False
     for path in iter_vault_files(vault):
@@ -115,7 +129,7 @@ def capture_vault_files(cfg: AppConfig, db: StateDB) -> None:
             data = path.read_bytes()
             digest = hashlib.sha256(data).hexdigest()
             _store_blob(cfg, digest, data)
-            upsert_blob_stat(db, rel, digest, st)
+            upsert_blob_stat(db, vault, rel, digest, st)
             changed = True
         if known.get(rel) != digest:
             db.conn.execute(
@@ -127,7 +141,7 @@ def capture_vault_files(cfg: AppConfig, db: StateDB) -> None:
     for rel in known:
         if rel not in seen and _managed(rel):
             db.conn.execute("DELETE FROM vault_files WHERE path=?", (rel,))
-            delete_blob_stat(db, rel)
+            delete_blob_stat(db, vault, rel)
             changed = True
     if changed:
         db.conn.commit()
@@ -145,7 +159,7 @@ def materialize_vault_files(cfg: AppConfig, db: StateDB) -> set[str]:
     wanted = {
         row["path"]: row["sha256"] for row in db._fetchall("SELECT path, sha256 FROM vault_files")
     }
-    stats = load_blob_stats(db)
+    stats = load_blob_stats(db, vault)
     stats_changed = False
     for rel, digest in wanted.items():
         dest = path_inside_vault(vault, rel)
@@ -168,12 +182,12 @@ def materialize_vault_files(cfg: AppConfig, db: StateDB) -> set[str]:
                 continue
             if hashlib.sha256(dest.read_bytes()).hexdigest() == digest:
                 if st is not None:
-                    upsert_blob_stat(db, rel, digest, st)
+                    upsert_blob_stat(db, vault, rel, digest, st)
                     stats_changed = True
                 continue
         atomic_write_bytes(dest, blob.read_bytes())
         try:
-            upsert_blob_stat(db, rel, digest, dest.stat())
+            upsert_blob_stat(db, vault, rel, digest, dest.stat())
             stats_changed = True
         except OSError:
             pass
@@ -183,7 +197,7 @@ def materialize_vault_files(cfg: AppConfig, db: StateDB) -> set[str]:
         if rel not in wanted and path.is_file():
             path.unlink()
             if rel in stats:
-                delete_blob_stat(db, rel)
+                delete_blob_stat(db, vault, rel)
                 stats_changed = True
             written.add(rel)
     if stats_changed:

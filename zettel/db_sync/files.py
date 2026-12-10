@@ -201,7 +201,7 @@ def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
     have_blobs = {
         row["image_checksum"] for row in db._fetchall("SELECT image_checksum FROM asset_blobs")
     }
-    stats = load_blob_stats(db)
+    stats = load_blob_stats(db, vault)
     changed = False
     for row in rows:
         path = path_inside_vault(vault, row["path"] or "")
@@ -238,7 +238,7 @@ def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
                 (digest, row["image_checksum"]),
             )
             changed = True
-        upsert_blob_stat(db, norm_rel, digest, st)
+        upsert_blob_stat(db, vault, norm_rel, digest, st)
         stats[norm_rel] = (digest, st.st_mtime_ns, st.st_size)
         changed = True
     if changed:
@@ -251,7 +251,7 @@ def _materialize_assets(cfg: AppConfig, db: StateDB) -> set[str]:
     vault = Path(cfg.vault_path)
     kept: set[Path] = set()
     written: set[str] = set()
-    stats = load_blob_stats(db)
+    stats = load_blob_stats(db, vault)
     stats_changed = False
     for row in db._fetchall("SELECT image_checksum, ext FROM asset_blobs"):
         checksum = row["image_checksum"]
@@ -276,7 +276,7 @@ def _materialize_assets(cfg: AppConfig, db: StateDB) -> set[str]:
                 continue
             if hashlib.sha256(path.read_bytes()).hexdigest() == checksum:
                 if st is not None:
-                    upsert_blob_stat(db, rel, checksum, st)
+                    upsert_blob_stat(db, vault, rel, checksum, st)
                     stats_changed = True
                 continue
         blob_row = db._fetchone(
@@ -287,7 +287,7 @@ def _materialize_assets(cfg: AppConfig, db: StateDB) -> set[str]:
             continue
         atomic_write_bytes(path, bytes(blob_row["content"]))
         try:
-            upsert_blob_stat(db, rel, checksum, path.stat())
+            upsert_blob_stat(db, vault, rel, checksum, path.stat())
             stats_changed = True
         except OSError:
             pass
@@ -299,7 +299,7 @@ def _materialize_assets(cfg: AppConfig, db: StateDB) -> set[str]:
                 path.unlink()
                 rel = path.relative_to(vault).as_posix()
                 if rel in stats:
-                    delete_blob_stat(db, rel)
+                    delete_blob_stat(db, vault, rel)
                     stats_changed = True
                 written.add(rel)
     if stats_changed:
