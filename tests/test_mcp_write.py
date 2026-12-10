@@ -651,3 +651,31 @@ def test_atualizar_literatura_guards_chunk_id_fenced_checklist_and_other_managed
         assert malformed_other["isError"] is True
         assert "malformado" in malformed_other["content"][0]["text"]
         assert path_b.read_bytes() == broken_b_bytes
+
+        # 4. Mismatched frontmatter source_id against chunks.source_id must abort before writing.
+        other_src = _call(client, "cadastrar_fonte", {"title": "Outra Obra", "authors": "Outro"})
+        other_source_id = other_src["structuredContent"]["source_id"]
+        lit_c = _call(
+            client,
+            "cadastrar_literatura",
+            {"source_id": source_id, "topic": "Nota C", "summary": "Resumo original."},
+        )
+        chunk_c = lit_c["structuredContent"]["chunk_id"]
+        path_c = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit_c["structuredContent"]["path_name"])
+        )
+        from zettel.vault import compose_note
+
+        meta_c, body_c = parse_frontmatter(path_c.read_text(encoding="utf-8"))
+        meta_c["source_id"] = other_source_id
+        path_c.write_text(compose_note(meta_c, body_c), encoding="utf-8", newline="\n")
+        before_c = path_c.read_bytes()
+
+        mismatch_src = _call(
+            client,
+            "atualizar_literatura",
+            {"chunk_id": chunk_c, "summary": "Tentativa com source_id divergente."},
+        )
+        assert mismatch_src["isError"] is True
+        assert "source_id" in mismatch_src["content"][0]["text"]
+        assert path_c.read_bytes() == before_c

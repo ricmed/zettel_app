@@ -902,7 +902,11 @@ def update_manual_literature(
     if broken:
         raise MalformedManagedBlock(broken[0], "marcadores malformados")
 
-    source_id = str(meta.get("source_id") or chunk.get("source_id") or "")
+    file_source_id = str(meta.get("source_id") or "").strip()
+    chunk_source_id = str(chunk.get("source_id") or "").strip()
+    if not file_source_id or file_source_id != chunk_source_id:
+        raise ValueError("O source_id do arquivo não corresponde à fonte do chunk.")
+    source_id = file_source_id
     source = db.get_source(source_id) if source_id else None
     if source is None:
         raise ValueError("A fonte desta nota de literatura não está no acervo.")
