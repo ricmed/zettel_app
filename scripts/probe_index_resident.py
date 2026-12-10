@@ -190,55 +190,59 @@ def main() -> None:
     print(f"nofile={nofile_soft()}", flush=True)
     sample("antes")
 
-    if args.offline:
-        from tests.fakes import OFFLINE_EMBEDDING_PROVIDER, token_hash_ef_builder
-        from zettel import index as index_mod
-        from zettel.state import StateDB
+    hold: tempfile.TemporaryDirectory[str] | None = None
+    try:
+        if args.offline:
+            from tests.fakes import OFFLINE_EMBEDDING_PROVIDER, token_hash_ef_builder
+            from zettel import index as index_mod
+            from zettel.state import StateDB
 
-        hold = tempfile.TemporaryDirectory()
-        root = Path(hold.name)
-        db_path = root / "state.db"
-        chroma_path = root / "chroma"
-        StateDB(db_path).close()
-        index_mod._EF_BUILDERS[OFFLINE_EMBEDDING_PROVIDER] = token_hash_ef_builder
-        seeded = index_mod.VectorIndex(chroma_path, OFFLINE_EMBEDDING_PROVIDER, "m", dimensions=64)
-        try:
-            seeded.upsert_permanent_note("n1", "grafos de conhecimento", {"source_id": "@S"})
-        finally:
-            seeded.close()
-
-        def open_index():
-            return index_mod.VectorIndex(
+            hold = tempfile.TemporaryDirectory()
+            root = Path(hold.name)
+            db_path = root / "state.db"
+            chroma_path = root / "chroma"
+            StateDB(db_path).close()
+            index_mod._EF_BUILDERS[OFFLINE_EMBEDDING_PROVIDER] = token_hash_ef_builder
+            seeded = index_mod.VectorIndex(
                 chroma_path, OFFLINE_EMBEDDING_PROVIDER, "m", dimensions=64
             )
+            try:
+                seeded.upsert_permanent_note("n1", "grafos de conhecimento", {"source_id": "@S"})
+            finally:
+                seeded.close()
 
-    else:
-        from zettel.config import load_config
-        from zettel.index import VectorIndex, index_kwargs
+            def open_index():
+                return index_mod.VectorIndex(
+                    chroma_path, OFFLINE_EMBEDDING_PROVIDER, "m", dimensions=64
+                )
 
-        cfg = load_config()
-        db_path = cfg.state_db_path
-        chroma_path = cfg.chroma_path
-        hold = None
+        else:
+            from zettel.config import load_config
+            from zettel.index import VectorIndex, index_kwargs
 
-        def open_index():
-            return VectorIndex(**index_kwargs(cfg))
+            cfg = load_config()
+            db_path = cfg.state_db_path
+            chroma_path = cfg.chroma_path
 
-    print(
-        f"state_mib={dir_bytes(db_path) / (1024 * 1024):.1f} "
-        f"chroma_mib={dir_bytes(chroma_path) / (1024 * 1024):.1f}",
-        flush=True,
-    )
-    sample("importado")
-    for number in range(1, ROUNDS + 1):
-        _round_db(db_path, number)
-    before_index = rss_bytes()
-    index_rows = [_round_index(open_index, number) for number in range(1, ROUNDS + 1)]
-    print(f"malloc_trim={malloc_trim()}", flush=True)
-    after = sample("depois do trim")
-    print(_verdict(index_rows, before_index, after[0]), flush=True)
-    if hold is not None:
-        hold.cleanup()
+            def open_index():
+                return VectorIndex(**index_kwargs(cfg))
+
+        print(
+            f"state_mib={dir_bytes(db_path) / (1024 * 1024):.1f} "
+            f"chroma_mib={dir_bytes(chroma_path) / (1024 * 1024):.1f}",
+            flush=True,
+        )
+        sample("importado")
+        for number in range(1, ROUNDS + 1):
+            _round_db(db_path, number)
+        before_index = rss_bytes()
+        index_rows = [_round_index(open_index, number) for number in range(1, ROUNDS + 1)]
+        print(f"malloc_trim={malloc_trim()}", flush=True)
+        after = sample("depois do trim")
+        print(_verdict(index_rows, before_index, after[0]), flush=True)
+    finally:
+        if hold is not None:
+            hold.cleanup()
 
 
 if __name__ == "__main__":
