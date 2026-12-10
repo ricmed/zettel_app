@@ -360,25 +360,31 @@ def peek_stored_embedding_identity(
 
 
 def _release_freed_pages() -> None:
-    """Return freed glibc arenas after the Chroma system is stopped.
+    """Ask glibc to return arenas freed by ``client.close()``.
 
-    Three open/query/close rounds on the configured store left
-    ``SharedSystemClient`` empty and raised RSS once, on the first round
-    (about 115 MiB to 220 MiB, then flat). Python had already dropped the
-    objects. On Linux the working set stays at that high-water mark until
-    ``malloc_trim``. Windows has no equivalent in this process.
+    The configured-store probe left ``SharedSystemClient`` empty and raised RSS
+    once (about 115 MiB to 220 MiB, then flat). Those pages were already free.
+    ``malloc_trim`` is optional: a libc without the symbol must not fail
+    ``close()``, which has already released the Chroma client. There is no
+    ``gc.collect()`` here. The bindings are dropped by ``client.close()``, and
+    a full collection would scan the process on every MCP search.
     """
-    import gc
     import sys
 
-    gc.collect()
     if sys.platform == "win32":
         return
     import ctypes
 
     try:
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
+        libc = ctypes.CDLL("libc.so.6")
     except OSError:
+        return
+    trim = getattr(libc, "malloc_trim", None)
+    if trim is None:
+        return
+    try:
+        trim(0)
+    except (AttributeError, OSError):
         return
 
 

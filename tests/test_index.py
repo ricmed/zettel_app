@@ -81,6 +81,23 @@ def test_close_stops_the_shared_chroma_system(tmp_path, token_hash_embedding):
     shutil.rmtree(tmp_path / "chroma")  # PermissionError on Windows while it is open
 
 
+def test_release_freed_pages_ignores_a_libc_without_malloc_trim(monkeypatch):
+    """A missing symbol must not fail close() after the Chroma client is gone."""
+    import ctypes
+    import sys
+
+    from zettel.index import _release_freed_pages
+
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    class _Libc:
+        def __getattr__(self, name):
+            raise AttributeError(name)
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda _name: _Libc())
+    _release_freed_pages()
+
+
 def test_peek_and_query_leave_no_shared_chroma_system(tmp_path, token_hash_embedding):
     """A search and a settings-style peek must not leave the process-wide System."""
     from chromadb.api.shared_system_client import SharedSystemClient

@@ -101,7 +101,14 @@ def malloc_trim() -> str:
         libc = ctypes.CDLL("libc.so.6")
     except OSError as exc:
         return f"erro {exc}"
-    return "devolveu" if libc.malloc_trim(0) else "nada"
+    trim = getattr(libc, "malloc_trim", None)
+    if trim is None:
+        return "ausente"
+    try:
+        returned = trim(0)
+    except (AttributeError, OSError) as exc:
+        return f"erro {exc}"
+    return "devolveu" if returned else "nada"
 
 
 def systems() -> int:
