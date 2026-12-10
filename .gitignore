@@ -15,9 +15,10 @@ data/chroma/
 data/cache/*
 data/inbox/*
 data/docs_example/*
-data/state.db
-data/state.db.bak*
-data/zettel.db
+data/*.db
+data/*.db.bak*
+data/*.db-wal
+data/*.db-shm
 data/zettel.lock*
 data/processed/
 data/logs/
@@ -25,8 +26,6 @@ data/syncthing/
 
 vault/*
 vault/.obsidian/*
-data/state.db-wal
-data/state.db-shm
 
 .cursor/*
 !.cursor/skills/
