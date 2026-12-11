@@ -97,6 +97,7 @@ _UNAVAILABLE_MSG_MARKERS = (
     "model not found",
     "name or service not known",
     "nodename nor servname",
+    "processo de embedding",
     "rate limit",
     "rate_limit",
     "resource exhausted",
@@ -108,6 +109,7 @@ _UNAVAILABLE_MSG_MARKERS = (
 )
 
 _REASON_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("processo de embedding",), "processo de embedding encerrou"),
     (
         ("connection refused", "connecterror", "connect error", "connectionerror"),
         "connection refused",

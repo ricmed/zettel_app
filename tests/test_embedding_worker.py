@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import inspect
 import json
+import signal
 from io import StringIO
 
-from zettel.embedding_worker import ProcessEmbeddings, WorkerStatus, serve
+import pytest
+from zettel.embedding_worker import (
+    _PR_SET_PDEATHSIG,
+    ProcessEmbeddings,
+    WorkerStatus,
+    _die_with_parent,
+    serve,
+)
 from zettel.index import _GeminiChromaEF
 
 
@@ -108,3 +116,73 @@ def test_gemini_adapter_does_not_import_the_langchain_client():
     assert "langchain_google_genai" not in inspect.getsource(_GeminiChromaEF)
     assert "langchain_google_genai" in inspect.getsource(worker.main)
     assert "langchain_google_genai" not in inspect.getsource(worker.gemini_embeddings)
+
+
+def _fake_libc(prctl_fn):
+    libc = type("Libc", (), {})()
+    libc.prctl = prctl_fn
+    return libc
+
+
+def test_die_with_parent_keeps_running_when_parent_is_pid_1(monkeypatch):
+    """Docker without tini: the web process is PID 1; that is not orphaned (#532)."""
+    import zettel.embedding_worker as worker_mod
+
+    calls: list[tuple[int, int]] = []
+
+    def prctl(option: int, arg: int) -> int:
+        calls.append((option, arg))
+        return 0
+
+    monkeypatch.setattr(worker_mod.sys, "platform", "linux")
+    monkeypatch.setattr(worker_mod.ctypes, "CDLL", lambda _name: _fake_libc(prctl))
+    monkeypatch.setattr(worker_mod.os, "getppid", lambda: 1)
+
+    _die_with_parent()
+    assert calls == [(_PR_SET_PDEATHSIG, int(signal.SIGTERM))]
+
+
+def test_die_with_parent_exits_when_ppid_changes_after_prctl(monkeypatch):
+    import zettel.embedding_worker as worker_mod
+
+    ppids = iter([42, 1])
+
+    def prctl(option: int, arg: int) -> int:
+        return 0
+
+    monkeypatch.setattr(worker_mod.sys, "platform", "linux")
+    monkeypatch.setattr(worker_mod.ctypes, "CDLL", lambda _name: _fake_libc(prctl))
+    monkeypatch.setattr(worker_mod.os, "getppid", lambda: next(ppids))
+
+    with pytest.raises(SystemExit) as exc:
+        _die_with_parent()
+    assert exc.value.code == 0
+
+
+def test_empty_stdout_raises_runtime_error_not_connection_error():
+    class _Pipe:
+        def write(self, _data: str) -> None:
+            return None
+
+        def flush(self) -> None:
+            return None
+
+        def readline(self) -> str:
+            return ""
+
+        def close(self) -> None:
+            return None
+
+    class _Alive(_Proc):
+        def __init__(self) -> None:
+            super().__init__()
+            self.stdin = _Pipe()
+            self.stdout = _Pipe()
+
+        def poll(self) -> int | None:
+            return None
+
+    worker = ProcessEmbeddings("m", None, idle_seconds=3600)
+    worker._proc = _Alive()
+    with pytest.raises(RuntimeError, match="processo de embedding encerrou"):
+        worker.embed_documents(["a"])

@@ -28,6 +28,14 @@ def test_is_llm_unavailable_connection_and_http():
     assert is_llm_unavailable(LLMUnavailableError("timeout"))
 
 
+def test_embedding_worker_gone_is_not_labeled_connection_refused():
+    from zettel.llm import _unavailable_reason
+
+    exc = RuntimeError("processo de embedding encerrou")
+    assert is_llm_unavailable(exc)
+    assert _unavailable_reason(exc) == "processo de embedding encerrou"
+
+
 def test_is_llm_unavailable_ignores_parse_and_schema():
     class _M(BaseModel):
         x: int
