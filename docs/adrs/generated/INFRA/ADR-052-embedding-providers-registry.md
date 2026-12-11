@@ -44,6 +44,10 @@ Chroma 1.5.9 caches one `System` per store path in `SharedSystemClient` and the 
 
 Importing the Gemini client kept about 85 MB resident in the web process after the first embedding, and neither `gc` nor `VectorIndex.close()` unmaps those libraries. The client now runs in `python -m zettel.embedding_worker`. The child only returns vectors; Chroma stays in the parent, which also keeps unit normalization and the transient retry. The child starts on the first `embed_documents` or `embed_query`, not when the collection config is built, and the API key stays in the inherited environment. Each request resets a one-hour idle timer. A request in flight is not killed. The next call starts a new child. On Windows the child is in a job with `KILL_ON_JOB_CLOSE`. On Linux it sets `PR_SET_PDEATHSIG` so a killed parent does not leave it behind. `ChatGoogleGenerativeAI` is unchanged and still loads in the parent when an LLM phase uses Gemini.
 
+## Addendum 2026-12-11 — Docker PID 1 must not look like an orphan (#532)
+
+The Linux child used to exit when `getppid() == 1` after `PR_SET_PDEATHSIG`, treating init as proof the parent was already gone. In Docker without tini the uvicorn worker *is* PID 1, so every spawn exited immediately, the parent saw an empty stdout line, and the outage was mislabeled `connection refused`. The race check now compares the ppid before and after `prctl` and only exits when it changed. An empty IPC reply raises `RuntimeError("processo de embedding encerrou")`, not `ConnectionError`.
+
 ## References
 
 - `zettel/index.py` — `_LangChainChromaEF`, `_OllamaChromaEF`, `_GeminiChromaEF`, `_EF_BUILDERS`; `zettel/embedding_worker.py` — Gemini child process

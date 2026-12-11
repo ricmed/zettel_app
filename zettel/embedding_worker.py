@@ -86,7 +86,8 @@ class ProcessEmbeddings:
                 line = proc.stdout.readline()
                 if not line:
                     self._stop_locked()
-                    raise ConnectionError("processo de embedding encerrou")
+                    # Not ConnectionError: that reason collapses to "connection refused".
+                    raise RuntimeError("processo de embedding encerrou")
                 message = json.loads(line)
                 if "error" in message:
                     err = message["error"] or {}
@@ -352,7 +353,12 @@ def serve(client: Any, stdin: Any, stdout: Any) -> None:
 
 
 def _die_with_parent() -> None:
-    """Linux: the child gets SIGTERM if the parent is gone. Windows uses a job."""
+    """Linux: the child gets SIGTERM if the parent is gone. Windows uses a job.
+
+    Do not treat ``getppid() == 1`` as orphaned: in Docker without tini the web
+    process *is* PID 1, and that check killed the child on every spawn (#532).
+    The race is only "parent died between read and prctl" (ppid changed).
+    """
     if sys.platform == "win32":
         return
     try:
@@ -364,8 +370,9 @@ def _die_with_parent() -> None:
         return
     prctl.argtypes = [ctypes.c_int, ctypes.c_ulong]
     prctl.restype = ctypes.c_int
+    parent = os.getppid()
     prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM
-    if os.getppid() == 1:
+    if os.getppid() != parent:
         raise SystemExit(0)
 
 
