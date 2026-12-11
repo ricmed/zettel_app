@@ -6,6 +6,9 @@ dist/
 wheels/
 *.egg-info
 .env
+.env.hub
+# Stack dual local (hub Docker + replica uvicorn); gerado pelos scripts
+.local-instances/
 # Virtual environments
 .venv
 

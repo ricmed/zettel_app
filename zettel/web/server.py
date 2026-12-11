@@ -45,6 +45,11 @@ async def lifespan(app: FastAPI):
 
 
 def create_app(config_path: str | Path | None = None, routers=None) -> FastAPI:
+    # ZETTEL_CONFIG is the multi-instance seam (tests, local dual replica). Lifespan
+    # already read it; without this, ``import zettel.web`` built /mcp from the
+    # default YAML while the worker used the alternate tree (#535).
+    if config_path is None:
+        config_path = os.environ.get("ZETTEL_CONFIG")
     application = FastAPI(title="Zettelkasten", lifespan=lifespan)
     if config_path:
         application.state.config_path = str(config_path)

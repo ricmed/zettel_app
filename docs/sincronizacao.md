@@ -44,6 +44,10 @@ python -m zettel db-sync --from-hub
 
 O comando baixa o banco, o Chroma e o vault, inclusive `.claude/skills/`. A época não muda e o embedding não é chamado de novo. Código 0 imprime `Igual ao hub`.
 
+## Stack dual local (hub + réplica na mesma máquina)
+
+Para exercitar o sync e o MCP do hub **sem** deploy na VPS: hub em Docker (`127.0.0.1:5000`) e réplica em uvicorn no host (`127.0.0.1:5001`), com `data/` e `vault/` isolados sob `.local-instances/`. Scripts: `scripts/local-dual-init.ps1`, `local-dual-up.ps1`, `local-dual-down.ps1`, `local-dual-doctor.ps1`. Roteiro e critérios de aceite: [docs_project/ROTEIRO-teste-sync-local-dual.md](../docs_project/ROTEIRO-teste-sync-local-dual.md). O roteiro VPS↔PC continua em [docs_project/ROTEIRO-teste-sync-vps-pc.md](../docs_project/ROTEIRO-teste-sync-vps-pc.md).
+
 ## Ver também
 
 - [Notas manuais e proveniência](notas-manuais.md)
