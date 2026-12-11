@@ -16,7 +16,7 @@ def test_hub_local_override_isolates_project_and_paths():
     assert "./.local-instances/hub/data:/app/data" in text
     assert "./.local-instances/hub/vault:/app/vault" in text
     assert "./config:/app/config:ro" in text
-    assert 'ports: !override' in text
+    assert "ports: !override" in text
     assert "127.0.0.1:5000:5000" in text
     assert "env_file: !override" in text
     assert ".env.hub" in text
