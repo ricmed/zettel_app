@@ -84,7 +84,7 @@ Estas seis respondem na hora. Não abrem o Chroma, não chamam modelo e não peg
 | `esquema_estante` | Gêneros, formatos, status, naturezas, modos, escala 1–5 e perfis com critérios e pesos | `zettel://estante/esquema` |
 | `obter_fonte` | Ficha da estante: bibliografia, gêneros, perfil e nota, completude, leituras, resumo, impressões, capítulos, contagens de LIT e ZTL, versão do arquivo | `zettel://fonte/{source_id}` |
 | `obter_nota` | ZTL por `note_id`: tese, definição, fonte e página | `zettel://nota/{note_id}` |
-| `obter_literatura` | Nota granular por `chunk_id`: trecho, resumo e conceitos | `zettel://literatura/{chunk_id}` |
+| `obter_literatura` | Nota granular por `chunk_id`: trecho, resumo, conceitos e candidato em blocos separados | `zettel://literatura/{chunk_id}` |
 | `listar_estante` | Os mesmos filtros da estante (status, gênero, natureza, formato, país, modo, ano, nota mínima, texto, favorito, tipo, ordem) | — |
 | `buscar_notas` | Busca lexical FTS das notas permanentes | — |
 
@@ -94,7 +94,7 @@ Cada tool devolve Markdown e campos de máquina em `structuredContent`: identifi
 
 `buscar_obra` é leitura de rede: um provedor só (`google` ou `open_library`) e os fatos do Wikidata. Não grava, funciona com os dois interruptores desligados, não aceita URL e a capa volta como `ol:` ou `gb:`. O texto do catálogo entra no mesmo bloco de dado.
 
-As outras exigem `web.mcp_allow_write`. Desligado, respondem desligado e não gravam. Ligado: `cadastrar_fonte`, `atualizar_fonte` (a versão velha pede para reler a ficha), `avaliar_fonte` (só os critérios com peso no perfil, na escala 1–5; o resto volta em `ignored`), `registrar_leitura`, `cadastrar_literatura`, `atualizar_literatura` (atualiza campos de uma LIT granular manual existente e readota, sem tocar ZTLs) e `cadastrar_nota` com `usar_modelo` falso. `sugerir_ligacoes` escreve o arquivo e abre o índice, então exige os dois interruptores. Quem escreve pega `zettel.lock`. `BookEditError`, `BookConflict`, `ReadingNoteError` e bloco gerenciado malformado voltam como erro da tool.
+As outras exigem `web.mcp_allow_write`. Desligado, respondem desligado e não gravam. Ligado: `cadastrar_fonte`, `atualizar_fonte` (a versão velha pede para reler a ficha), `avaliar_fonte` (só os critérios com peso no perfil, na escala 1–5; o resto volta em `ignored`), `registrar_leitura`, `cadastrar_literatura` (grava resumo, conceitos separados por vírgula e candidato nos dois modos de leitura), `atualizar_literatura` (atualiza campos de uma LIT granular manual existente e readota, sem tocar ZTLs) e `cadastrar_nota` com `usar_modelo` falso. `sugerir_ligacoes` escreve o arquivo e abre o índice, então exige os dois interruptores. Quem escreve pega `zettel.lock`. `BookEditError`, `BookConflict`, `ReadingNoteError` e bloco gerenciado malformado voltam como erro da tool.
 
 ## Tools pagas
 
