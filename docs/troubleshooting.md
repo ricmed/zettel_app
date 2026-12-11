@@ -197,7 +197,7 @@ O Zettel autentica em `/mcp` apenas com Bearer token estático (`ZETTEL_MCP_TOKE
 bash -c 'exec npx -y mcp-remote https://<domínio>/mcp --transport http-only --header "Authorization:Bearer <ZETTEL_MCP_TOKEN>"'
 ```
 
-Mais detalhes sobre endpoints, cabeçalhos e interruptores do bot em [interface-web.md](interface-web.md#mcp).
+Mais detalhes sobre endpoints, cabeçalhos e interruptores do bot em [mcp.md](mcp.md).
 
 ---
 
