@@ -61,6 +61,7 @@ uvicorn zettel.web:app --host 0.0.0.0 --port 5000
 # The vault moves with the state sync (vault_files and /sync/blob), not Syncthing.
 docker compose up -d
 docker compose run --rm zettel python -m zettel <command>
+# Local hub+replica (pre-PR): scripts/local-dual-init.ps1 then local-dual-up.ps1
 
 # Web UI tests, by name (a new tests/test_web_*.py is included automatically)
 .venv/Scripts/python.exe -m pytest tests/ -k web
@@ -251,6 +252,8 @@ The citation is derived by code, never through the LLM. `resolve_citation(source
 `POST /sync/lease` reserves extract, connect, garden and summarize ids on the hub (`sync_leases`, not replicated, `sync.lease_seconds`). A replica with no hub runs the phase anyway. Two connects that reach the hub do not both take the same concept (#495). `sync.carry_note_bodies` (default off) flushes markdown into the row and writes it back with a three-way merge against local `sync_file_bases`; `90_Assets` travels by hash in `asset_blobs`. The row merge stays the sqlite-sync CRDT. `vault_files` plus `GET /sync/blob/{sha256}` carry `00_Inbox/`, templates, canvases, skills and `.obsidian/graph.json`, while local `sync_published_blobs` avoids re-uploading confirmed hashes per epoch and `sync_blob_stats` skips rereading unchanged `vault_files` and `90_Assets/`. `workspace.json` and `.obsidian/cache` stay on the machine. Compose has no Syncthing service (ADR-076, #498). A vault file that disappears deletes the row, manual or pipeline: a SRC takes its notes, a granular LIT takes its concepts and ZTLs and keeps the chunk, a ZTL takes its edges and hub MOC. The body lasts `sync.undelete_hours` for `sync-manual --undelete`. The marker blocks a recreated row until the peer sends `X-Sync-Applied` (ADR-030).
 
 `app_meta.sync_epoch` is a ULID. `restore` and `init --reset` mint a new one. `GET /sync/bootstrap` and `zettel db-sync --from-hub` copy the hub's database, Chroma directory and vault, including `.claude/skills`, and keep that epoch. They do not call the embedding provider (ADR-072).
+
+Local dual stack (pre-PR): `scripts/local-dual-*.ps1` + `docker-compose.hub-local.yml` run a hub on `:5000` and a host replica on `:5001` with isolated trees under `.local-instances/` (`docs_project/ROTEIRO-teste-sync-local-dual.md`); MCP stays on the hub.
 
 A push with a quiet vault does not reread the Markdown files and does not open Chroma; the vector index closes at the end of the web job. That push compares the stored file hash with the merge base and does not load the note body when they match.
 
