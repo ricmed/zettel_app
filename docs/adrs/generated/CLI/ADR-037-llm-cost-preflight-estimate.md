@@ -98,6 +98,10 @@ Measured on the two-book run of 2026-11-06. Connect was estimated at $3.09 and b
 
 A fourth issue appeared during the recomputation. Pricing a run's total tokens as one request puts it in the >100k-token tier that Haiku 5.5 and Gemini price higher. That inflated the same estimate to $12.28. `preflight.price_calls` prices the mean request and multiplies by the number of calls.
 
+## Addendum (2026-12-11): the bundled map, without importing LiteLLM (#530)
+
+`estimate_llm_cost` / `estimate_embed_cost` no longer call `litellm.cost_per_token`. Importing `litellm` loads the whole catalog and left the web process about 190 MB higher after the first priced embedding. The rates now come from `model_prices_and_context_window_backup.json` inside the installed wheel, read through `importlib.metadata.distribution("litellm").files` so the package's `__init__` does not run. A lookup keeps that model's base card (input, output, cache read, cache write) and drops the rest of the file. Flex, priority and batch tiers are not applied. An unknown model, including `gpt-6-luna` and `claude-haiku-5-5` which this backup does not list, still costs 0. Prices move when `uv` upgrades `litellm`; there is no fetch of the upstream `main` map.
+
 ## References
 
 * `zettel/preflight.py` — `PreflightEstimate`, `estimate_extract`, `estimate_connect`, `estimate_article`, `RAG_CHARS_PER_NOTE`
