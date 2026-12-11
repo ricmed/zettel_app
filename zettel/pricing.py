@@ -20,6 +20,8 @@ _PRICE_MAP = "model_prices_and_context_window_backup.json"
 _warned_models: set[str] = set()
 # Requested name -> slim card, or None when the backup has no base price for it.
 _cards: dict[str, dict[str, float] | None] = {}
+# Parsed backup, loaded once. Slim cards are what stay after a lookup.
+_raw_map: dict[str, Any] | None = None
 
 
 def estimate_embed_tokens(text: str) -> int:
@@ -57,6 +59,14 @@ def _map_text() -> str:
         if path.name == _PRICE_MAP:
             return path.read_text(encoding="utf-8")
     raise FileNotFoundError(_PRICE_MAP)
+
+
+def _raw() -> dict[str, Any]:
+    """The backup as a dict. Parsed once per process."""
+    global _raw_map
+    if _raw_map is None:
+        _raw_map = json.loads(_map_text())
+    return _raw_map
 
 
 def _as_rate(value: Any) -> float | None:
@@ -100,7 +110,7 @@ def _rate_card(name: str) -> dict[str, float] | None:
     """The model's base rates, cached. None when the backup has no base price."""
     if name in _cards:
         return _cards[name]
-    card = _slim(_find_card(json.loads(_map_text()), name) or {})
+    card = _slim(_find_card(_raw(), name) or {})
     _cards[name] = card
     return card
 
@@ -190,5 +200,8 @@ def _warn_once(model: str, exc: Any) -> None:
 
 
 def reset_price_warnings() -> None:
-    """Clear one-shot warning set (tests)."""
+    """Clear one-shot warning set and price caches (tests)."""
+    global _raw_map
     _warned_models.clear()
+    _cards.clear()
+    _raw_map = None

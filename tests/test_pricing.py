@@ -88,6 +88,22 @@ def test_pricing_source_does_not_import_litellm():
     assert 'files("litellm")' not in text
 
 
+def test_price_map_is_parsed_once(monkeypatch):
+    from zettel import pricing
+
+    calls = {"n": 0}
+    real = pricing._map_text
+
+    def counted() -> str:
+        calls["n"] += 1
+        return real()
+
+    monkeypatch.setattr(pricing, "_map_text", counted)
+    assert estimate_llm_cost("claude-haiku-4-5", 10, 0) > 0
+    assert estimate_embed_cost("gemini-embedding-001", 1000, provider="gemini") > 0
+    assert calls["n"] == 1
+
+
 def test_local_provider_is_zero():
     assert estimate_llm_cost("qwen3.5:4b", 100, 50, provider="ollama") == 0.0
     assert estimate_embed_cost("qwen3-embedding", 100, provider="ollama") == 0.0
