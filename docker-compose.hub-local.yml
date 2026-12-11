@@ -1,0 +1,30 @@
+# Override para hub local do stack dual (VPS simulada).
+# Nao use sozinho: os scripts passam --env-file .env.hub e os dois -f.
+#
+#   docker compose --env-file .env.hub -f docker-compose.yml -f docker-compose.hub-local.yml up -d --build
+#
+# Projeto e imagem proprios para nao colidir com o compose normal.
+# data/vault sob .local-instances/hub (bind mount). config/ do repo em :ro.
+name: zettel-hub-local
+
+services:
+  zettel:
+    image: zettel-app-hub-local
+    env_file: !override
+      - .env.hub
+    environment: !override
+      # Explicitos: o .env da raiz (replica->VPS) nao pode vazar para o hub.
+      ZETTEL_SYNC_ROLE: hub
+      ZETTEL_SYNC_UPSTREAM_URL: ""
+      ZETTEL_SYNC_CARRY_NOTE_BODIES: "true"
+      ZETTEL_SYNC_INTERVAL_SECONDS: ""
+      ZETTEL_SYNC_TOKEN: ${ZETTEL_SYNC_TOKEN:-}
+    ports: !override
+      - "127.0.0.1:5000:5000"
+    volumes: !override
+      - ./.local-instances/hub/data:/app/data
+      - ./.local-instances/hub/vault:/app/vault
+      - ./zettel:/app/zettel
+      - ./prompts:/app/prompts
+      - ./config:/app/config:ro
+      - model-cache:/home/zettel/.cache
