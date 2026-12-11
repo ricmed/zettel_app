@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 from zettel.pricing import (
-    _find_card,
-    _slim,
     estimate_embed_cost,
     estimate_embed_tokens,
     estimate_llm_cost,
@@ -71,15 +69,27 @@ def test_estimate_llm_cost_unknown_model_returns_zero():
     assert estimate_llm_cost("claude-haiku-5-5", 10, 10) == 0.0
 
 
-def test_alias_resolves_to_the_canonical_card():
-    raw = {
-        "canonical": {
-            "input_cost_per_token": 2,
-            "output_cost_per_token": 4,
-            "aliases": ["apelido"],
-        }
-    }
-    assert _slim(_find_card(raw, "apelido") or {})["input"] == 2.0
+def test_alias_resolves_to_the_canonical_card(monkeypatch):
+    import json
+
+    from zettel import pricing
+
+    monkeypatch.setattr(
+        pricing,
+        "_map_text",
+        lambda: json.dumps(
+            {
+                "canonical": {
+                    "input_cost_per_token": 2,
+                    "output_cost_per_token": 4,
+                    "aliases": ["apelido"],
+                }
+            }
+        ),
+    )
+    card = pricing._rate_card("apelido")
+    assert card is not None
+    assert card["input"] == 2.0
 
 
 def test_pricing_source_does_not_import_litellm():
@@ -88,7 +98,7 @@ def test_pricing_source_does_not_import_litellm():
     assert 'files("litellm")' not in text
 
 
-def test_price_map_is_parsed_once(monkeypatch):
+def test_price_map_is_parsed_once_and_raw_is_dropped(monkeypatch):
     from zettel import pricing
 
     calls = {"n": 0}
@@ -102,6 +112,9 @@ def test_price_map_is_parsed_once(monkeypatch):
     assert estimate_llm_cost("claude-haiku-4-5", 10, 0) > 0
     assert estimate_embed_cost("gemini-embedding-001", 1000, provider="gemini") > 0
     assert calls["n"] == 1
+    assert pricing._cards_loaded
+    assert "claude-haiku-4-5" in pricing._cards
+    assert "gemini-embedding-001" in pricing._cards
 
 
 def test_local_provider_is_zero():

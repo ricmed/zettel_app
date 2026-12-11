@@ -3,8 +3,8 @@
 The map is the JSON file shipped inside the ``litellm`` wheel. This module
 reads that file through ``importlib.metadata`` and does not import ``litellm``:
 importing the package loads its whole catalog into the process. Prices move
-when ``uv`` upgrades the package. The full JSON is not retained; a lookup keeps
-the requested model's card (and an alias that points at it).
+when ``uv`` upgrades the package. One load extracts every base-rate card (and
+its aliases), then drops the raw JSON so only the slim cards stay resident.
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ logger = logging.getLogger(__name__)
 
 _PRICE_MAP = "model_prices_and_context_window_backup.json"
 _warned_models: set[str] = set()
-# Requested name -> slim card, or None when the backup has no base price for it.
-_cards: dict[str, dict[str, float] | None] = {}
-# Parsed backup, loaded once. Slim cards are what stay after a lookup.
-_raw_map: dict[str, Any] | None = None
+# Requested name -> slim card. Filled once from the backup; missing names are
+# looked up as absent without caching a None sentinel.
+_cards: dict[str, dict[str, float]] = {}
+_cards_loaded = False
 
 
 def estimate_embed_tokens(text: str) -> int:
@@ -61,14 +61,6 @@ def _map_text() -> str:
     raise FileNotFoundError(_PRICE_MAP)
 
 
-def _raw() -> dict[str, Any]:
-    """The backup as a dict. Parsed once per process."""
-    global _raw_map
-    if _raw_map is None:
-        _raw_map = json.loads(_map_text())
-    return _raw_map
-
-
 def _as_rate(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -93,26 +85,33 @@ def _slim(card: dict[str, Any]) -> dict[str, float] | None:
     }
 
 
-def _find_card(raw: dict[str, Any], name: str) -> dict[str, Any] | None:
-    direct = raw.get(name)
-    if isinstance(direct, dict) and _slim(direct) is not None:
-        return direct
-    for info in raw.values():
+def _load_cards() -> None:
+    """Parse the backup once, keep slim cards, drop the raw dict."""
+    global _cards_loaded
+    if _cards_loaded:
+        return
+    raw = json.loads(_map_text())
+    for name, info in raw.items():
         if not isinstance(info, dict):
             continue
+        card = _slim(info)
+        if card is None:
+            continue
+        _cards[name] = card
         aliases = info.get("aliases")
-        if isinstance(aliases, list) and name in aliases and _slim(info) is not None:
-            return info
-    return None
+        if not isinstance(aliases, list):
+            continue
+        for alias in aliases:
+            if isinstance(alias, str) and alias not in _cards:
+                _cards[alias] = card
+    # ``raw`` falls out of scope; only slim cards remain.
+    _cards_loaded = True
 
 
 def _rate_card(name: str) -> dict[str, float] | None:
-    """The model's base rates, cached. None when the backup has no base price."""
-    if name in _cards:
-        return _cards[name]
-    card = _slim(_find_card(_raw(), name) or {})
-    _cards[name] = card
-    return card
+    """The model's base rates. None when the backup has no base price."""
+    _load_cards()
+    return _cards.get(name)
 
 
 def _price(
@@ -201,7 +200,7 @@ def _warn_once(model: str, exc: Any) -> None:
 
 def reset_price_warnings() -> None:
     """Clear one-shot warning set and price caches (tests)."""
-    global _raw_map
+    global _cards_loaded
     _warned_models.clear()
     _cards.clear()
-    _raw_map = None
+    _cards_loaded = False

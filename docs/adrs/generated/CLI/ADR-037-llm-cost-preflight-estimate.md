@@ -100,7 +100,7 @@ A fourth issue appeared during the recomputation. Pricing a run's total tokens a
 
 ## Addendum (2026-12-11): the bundled map, without importing LiteLLM (#530)
 
-`estimate_llm_cost` / `estimate_embed_cost` no longer call `litellm.cost_per_token`. Importing `litellm` loads the whole catalog and left the web process about 190 MB higher after the first priced embedding. The rates now come from `model_prices_and_context_window_backup.json` inside the installed wheel, read through `importlib.metadata.distribution("litellm").files` so the package's `__init__` does not run. A lookup keeps that model's base card (input, output, cache read, cache write) and drops the rest of the file. Flex, priority and batch tiers are not applied. An unknown model, including `gpt-6-luna` and `claude-haiku-5-5` which this backup does not list, still costs 0. Prices move when `uv` upgrades `litellm`; there is no fetch of the upstream `main` map.
+`estimate_llm_cost` / `estimate_embed_cost` no longer call `litellm.cost_per_token`. Importing `litellm` loads the whole catalog and left the web process about 190 MB higher after the first priced embedding. The rates now come from `model_prices_and_context_window_backup.json` inside the installed wheel, read through `importlib.metadata.distribution("litellm").files` so the package's `__init__` does not run. One load extracts every base card (input, output, cache read, cache write) and its aliases into a slim dict, then drops the raw JSON. Flex, priority and batch tiers are not applied. An unknown model, including `gpt-6-luna` and `claude-haiku-5-5` which this backup does not list, still costs 0. Prices move when `uv` upgrades `litellm`; there is no fetch of the upstream `main` map.
 
 ## References
 

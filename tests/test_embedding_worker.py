@@ -46,6 +46,36 @@ def test_idle_stops_when_quiet_and_not_during_a_call():
     assert not proc.terminated
 
 
+def test_ensure_closes_a_dead_child_before_respawning(monkeypatch):
+    closed: list[object] = []
+    spawned: list[_Proc] = []
+
+    class _Dead(_Proc):
+        def poll(self) -> int | None:
+            return 1
+
+    def fake_popen(*_args, **_kwargs):
+        proc = _Proc()
+        spawned.append(proc)
+        return proc
+
+    import zettel.embedding_worker as worker_mod
+
+    monkeypatch.setattr(worker_mod, "_close_handle", closed.append)
+    monkeypatch.setattr(worker_mod, "_assign_job", lambda _proc: None)
+
+    worker = ProcessEmbeddings("m", None, popen=fake_popen)
+    dead = _Dead()
+    job = object()
+    worker._proc = dead
+    worker._job = job
+    worker._ensure()
+
+    assert closed == [job]
+    assert worker._proc is spawned[0]
+    assert worker._job is None
+
+
 def test_serve_returns_vectors_and_the_provider_status():
     class _Emb:
         def embed_documents(self, texts, task_type=None):

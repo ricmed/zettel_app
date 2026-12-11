@@ -100,6 +100,8 @@ class ProcessEmbeddings:
     def _ensure(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
             return
+        # A dead child still holds the Windows job handle until _stop_locked.
+        self._stop_locked()
         self._proc = self._spawn()
 
     def _spawn(self) -> Any:
