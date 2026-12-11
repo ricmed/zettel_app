@@ -92,13 +92,16 @@ def _scaffold_fields(note: ReadingNote, reflective: bool) -> dict[str, Any]:
             "key_concepts": note.concepts or None,
             "candidates": [{"thesis": note.candidate}] if note.candidate else None,
         }
-    summary = note.reflection
+    # A Estante manda ``reflection``; o MCP manda ``summary`` e não tem o outro campo.
+    summary = note.reflection or note.summary
     if note.analogy:
         summary = f"{summary}\n\nUso como analogia: {note.analogy}".strip()
     concepts = []
     if note.reflection_kind:
         concepts.append(f"Tipo: {REFLECTION_KINDS[note.reflection_kind]}")
     concepts += [f"Personagem: {name}" for name in note.characters]
+    concepts += list(note.concepts)
+    # O resumo não vira tese.
     idea = note.candidate or note.analogy or note.reflection
     return {
         "summary": summary or None,

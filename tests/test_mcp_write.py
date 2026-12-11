@@ -498,6 +498,68 @@ def test_atualizar_literatura_partial_update_preserves_fields_and_ztl(tmp_path, 
         assert row2["page_in_book"] == 42
 
 
+def test_cadastrar_literatura_reflective_keeps_summary_concepts_and_candidate(
+    tmp_path, monkeypatch
+):
+    from zettel.markdown_fences import h2_section
+    from zettel.vault import parse_frontmatter
+
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        src = _call(
+            client,
+            "cadastrar_fonte",
+            {
+                "title": "A Sociedade",
+                "authors": "Scalzi",
+                "reading_mode": "reflexao",
+            },
+        )
+        source_id = src["structuredContent"]["source_id"]
+        lit = _call(
+            client,
+            "cadastrar_literatura",
+            {
+                "source_id": source_id,
+                "topic": "Entrega",
+                "excerpt": "O turno acaba no aplicativo.",
+                "summary": "O emprego virou entrega por aplicativo.",
+                "concepts": "aplicativo, entrega",
+                "candidate": "A entrega por aplicativo esvazia o emprego.",
+            },
+        )
+        assert lit["isError"] is False, lit
+        path = next(
+            (tmp_path / "vault" / "20_Literature").rglob(lit["structuredContent"]["path_name"])
+        )
+        _meta, body = parse_frontmatter(path.read_text(encoding="utf-8"))
+        assert h2_section(body, "Resumo") == "O emprego virou entrega por aplicativo."
+        conceitos = h2_section(body, "Conceitos-chave")
+        assert "#aplicativo" in conceitos
+        assert "#entrega" in conceitos
+        assert "A entrega por aplicativo esvazia o emprego." in h2_section(
+            body, "Candidatos a Nota Permanente"
+        )
+        assert "_Preencha o resumo._" not in body
+
+        read = _call(
+            client,
+            "obter_literatura",
+            {"chunk_id": lit["structuredContent"]["chunk_id"]},
+        )
+        assert read["isError"] is False, read
+        text = read["content"][0]["text"]
+        _head, _, after_resumo = text.partition("Resumo:\n")
+        resumo_block, _, after_conceitos = after_resumo.partition("\nConceitos:\n")
+        conceitos_block, _, candidato_block = after_conceitos.partition("\nCandidato:\n")
+        idea = "A entrega por aplicativo esvazia o emprego."
+        assert "O emprego virou entrega por aplicativo." in resumo_block
+        assert "aplicativo" in conceitos_block
+        assert "entrega" in conceitos_block
+        assert idea in candidato_block
+        assert idea not in conceitos_block
+        assert idea not in resumo_block
+
+
 def test_atualizar_literatura_reflective_source_writes_frontmatter(tmp_path, monkeypatch):
     from zettel.vault import parse_frontmatter
 

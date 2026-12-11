@@ -46,7 +46,10 @@ def register_read(server: MCPServer, cfg: Any) -> None:
     _add(
         server,
         "obter_literatura",
-        "Nota de literatura granular por chunk_id: trecho, resumo e conceitos.",
+        (
+            "Nota de literatura granular por chunk_id. Trecho, resumo, conceitos e "
+            "candidato voltam em blocos separados, nos dois modos de leitura."
+        ),
         _bound_literatura(cfg),
     )
     _add(
@@ -414,33 +417,30 @@ def _literatura(cfg, chunk_id: str) -> tuple[str, dict[str, Any]]:
     if row is None:
         raise ToolFailure("Literatura não encontrada.")
     summary = _json_object(row.get("summary_json"))
-    concepts = []
+    body = row.get("literature_body") or ""
+    if body:
+        resumo = h2_section(body, "Resumo")
+        conceitos = h2_section(body, "Conceitos-chave")
+    else:
+        resumo = str(summary.get("summary") or "")
+        tags = [str(tag).strip() for tag in summary.get("key_concepts") or [] if str(tag).strip()]
+        conceitos = " ".join(tag if tag.startswith("#") else f"#{tag.lstrip('#')}" for tag in tags)
+    candidate_lines = []
     for candidate in summary.get("candidates") or []:
         if not isinstance(candidate, dict) or not candidate.get("thesis"):
             continue
-        concepts.append(
-            {
-                "thesis": str(candidate.get("thesis"))[:SNIPPET_CAP],
-                "definition": str(candidate.get("definition") or "")[:SNIPPET_CAP],
-            }
-        )
-    body = row.get("literature_body") or ""
-    resumo = h2_section(body, "Resumo") if body else str(summary.get("summary") or "")
-    if not concepts and body:
-        extra = h2_section(body, "Conceitos-chave")
-        if extra:
-            concepts.append({"thesis": extra[:SNIPPET_CAP], "definition": ""})
-    concept_lines = [
-        f"- {item['thesis']}" + (f" — {item['definition']}" if item["definition"] else "")
-        for item in concepts
-    ]
+        thesis = str(candidate.get("thesis"))[:SNIPPET_CAP]
+        definition = str(candidate.get("definition") or "")[:SNIPPET_CAP]
+        candidate_lines.append(f"- {thesis}" + (f" — {definition}" if definition else ""))
     block, cut = delimited(
         "\n".join(
             [
                 f"Trecho:\n{row.get('text') or ''}",
                 f"Resumo:\n{resumo}",
                 "Conceitos:",
-                "\n".join(concept_lines) or "—",
+                conceitos or "—",
+                "Candidato:",
+                "\n".join(candidate_lines) or "—",
             ]
         )
     )

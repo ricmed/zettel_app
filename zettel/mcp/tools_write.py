@@ -58,7 +58,11 @@ def register_write(server: MCPServer, cfg: Any, application: Any = None) -> None
         ),
         (
             "cadastrar_literatura",
-            "Cria uma nota de leitura granular e adota na hora. A fonte precisa existir.",
+            (
+                "Cria uma nota de leitura granular e adota na hora. A fonte precisa existir. "
+                "Resumo, conceitos separados por vírgula e candidato são campos diferentes "
+                "e valem nos dois modos de leitura."
+            ),
             _bound_literatura(cfg),
         ),
         (
