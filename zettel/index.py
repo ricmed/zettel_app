@@ -198,10 +198,10 @@ class _OllamaChromaEF(_LangChainChromaEF):
 
 
 class _GeminiChromaEF(_LangChainChromaEF):
-    """``langchain_google_genai.GoogleGenerativeAIEmbeddings`` (asymmetric, normalized).
+    """Gemini embeddings in a child process (asymmetric, normalized).
 
     The API key is read from the environment and never enters ``get_config``,
-    which Chroma persists to disk.
+    which Chroma persists to disk. The child does not open Chroma.
     """
 
     normalize = True
@@ -215,12 +215,17 @@ class _GeminiChromaEF(_LangChainChromaEF):
         """True for a rate limit / server error anywhere in the exception chain.
 
         LangChain wraps the SDK's ``APIError`` in ``GoogleGenerativeAIError``,
-        so the status code is on ``__cause__``, not on ``exc`` itself.
+        so the status code is on ``__cause__``, not on ``exc`` itself. The child
+        process reports the same codes as :class:`WorkerStatus`.
         """
         from google.genai.errors import APIError
 
+        from zettel.embedding_worker import WorkerStatus
+
         seen: BaseException | None = exc
         while seen is not None:
+            if isinstance(seen, WorkerStatus) and seen.code in _GEMINI_TRANSIENT_CODES:
+                return True
             if isinstance(seen, APIError) and seen.code in _GEMINI_TRANSIENT_CODES:
                 return True
             seen = seen.__cause__
@@ -239,13 +244,14 @@ class _GeminiChromaEF(_LangChainChromaEF):
 
     @classmethod
     def _client(cls, config: dict[str, Any]) -> _GeminiChromaEF:
-        from langchain_google_genai import GoogleGenerativeAIEmbeddings
+        from zettel import embedding_worker
 
         dims = _parse_dimensions(config.get("dimensions"))
-        kwargs: dict[str, Any] = {"model": config["model"], "google_api_key": _gemini_api_key()}
-        if dims is not None:
-            kwargs["output_dimensionality"] = dims
-        return cls(GoogleGenerativeAIEmbeddings(**kwargs), model=config["model"], dimensions=dims)
+        return cls(
+            embedding_worker.gemini_embeddings(config["model"], dims),
+            model=config["model"],
+            dimensions=dims,
+        )
 
 
 def _register_chroma_efs() -> None:
