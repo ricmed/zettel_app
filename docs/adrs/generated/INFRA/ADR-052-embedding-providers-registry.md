@@ -40,9 +40,13 @@ Tests that need the real `VectorIndex` and Chroma used an unknown provider with 
 
 Chroma 1.5.9 caches one `System` per store path in `SharedSystemClient` and the client has no `__del__`. Dropping the object leaves the HNSW cache in the process. That is what kept the hub's RSS up after an MCP search once `/settings` (`peek_stored_embedding_identity`) or the database report had opened the store: the tool's `close()` does not reach zero while that earlier client is still counted. `peek_stored_embedding_identity`, `_inspect_chroma_collections` and a `VectorIndex` constructor that fails after `PersistentClient` all call `close()`. `VectorIndex.close()` logs, at debug, how many systems remain. On Linux it then calls `malloc_trim(0)` when that symbol exists: a local probe of the configured store (Chroma 71 MiB) left the system map empty and lifted RSS once, from about 115 MiB to 220 MiB, with the next two rounds flat. The pages were already free inside the process. A libc without the symbol is ignored, so `close()` still returns. `close()` does not run `gc.collect()`; the bindings are dropped by the client, and a full collection would scan the process on every search.
 
+## Addendum 2026-12-11 — Gemini embeddings leave the process (#530)
+
+Importing the Gemini client kept about 85 MB resident in the web process after the first embedding, and neither `gc` nor `VectorIndex.close()` unmaps those libraries. The client now runs in `python -m zettel.embedding_worker`. The child only returns vectors; Chroma stays in the parent, which also keeps unit normalization and the transient retry. The child starts on the first `embed_documents` or `embed_query`, not when the collection config is built, and the API key stays in the inherited environment. Each request resets a one-hour idle timer. A request in flight is not killed. The next call starts a new child. On Windows the child is in a job with `KILL_ON_JOB_CLOSE`. On Linux it sets `PR_SET_PDEATHSIG` so a killed parent does not leave it behind. `ChatGoogleGenerativeAI` is unchanged and still loads in the parent when an LLM phase uses Gemini.
+
 ## References
 
-- `zettel/index.py` — `_LangChainChromaEF`, `_OllamaChromaEF`, `_GeminiChromaEF`, `_EF_BUILDERS`
+- `zettel/index.py` — `_LangChainChromaEF`, `_OllamaChromaEF`, `_GeminiChromaEF`, `_EF_BUILDERS`; `zettel/embedding_worker.py` — Gemini child process
 - `tests/fakes.py` — `TokenHashEmbeddings`, `token_hash_ef_builder`; `tests/conftest.py` — `token_hash_embedding`, network guard
 - `zettel/credentials.py` — `EMBEDDING_PROVIDER_ENV`, `embedding_ready`
 - `tests/test_index.py` — registry/Literal pin, Gemini query routing and normalization, key never persisted
