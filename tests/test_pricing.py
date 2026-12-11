@@ -1,8 +1,8 @@
-"""Tests for LiteLLM-backed cost estimation."""
+"""Tests for cost estimation from the bundled LiteLLM price map."""
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from pathlib import Path
 
 import pytest
 from zettel.pricing import (
@@ -23,24 +23,21 @@ def test_estimate_embed_tokens_min_and_ratio():
     assert estimate_embed_tokens("a" * 40) == 10
 
 
-def test_estimate_llm_cost_uses_litellm(monkeypatch):
-    def fake_cost_per_token(
-        *,
-        model,
-        prompt_tokens,
-        completion_tokens,
-        cache_read_input_tokens=0,
-        cache_creation_input_tokens=0,
-    ):
-        assert model == "gpt-4o-mini"
-        assert prompt_tokens == 1000
-        assert completion_tokens == 500
-        assert (cache_read_input_tokens, cache_creation_input_tokens) == (0, 0)
-        return (0.00015, 0.0003)
-
-    with patch("litellm.cost_per_token", fake_cost_per_token):
-        cost = estimate_llm_cost("gpt-4o-mini", 1000, 500)
-    assert abs(cost - 0.00045) < 1e-9
+def test_estimate_llm_cost_uses_the_card(monkeypatch):
+    monkeypatch.setattr(
+        "zettel.pricing._rate_card",
+        lambda name: (
+            {
+                "input": 1.5e-7,
+                "output": 6e-7,
+                "cache_read": 1.5e-7,
+                "cache_write": 1.5e-7,
+            }
+            if name == "gpt-4o-mini"
+            else None
+        ),
+    )
+    assert estimate_llm_cost("gpt-4o-mini", 1000, 500) == pytest.approx(0.00045)
 
 
 def test_cache_reads_are_priced_at_the_cache_read_rate():
@@ -67,11 +64,57 @@ def test_cache_tokens_never_exceed_the_prompt():
 
 
 def test_estimate_llm_cost_unknown_model_returns_zero():
-    def boom(**_kwargs):
-        raise Exception("not found")
+    assert estimate_llm_cost("totally-unknown-model-xyz", 10, 10) == 0.0
+    assert estimate_llm_cost("gpt-6-luna", 10, 10) == 0.0
+    assert estimate_llm_cost("claude-haiku-5-5", 10, 10) == 0.0
 
-    with patch("litellm.cost_per_token", boom):
-        assert estimate_llm_cost("totally-unknown-model-xyz", 10, 10) == 0.0
+
+def test_alias_resolves_to_the_canonical_card(monkeypatch):
+    import json
+
+    from zettel import pricing
+
+    monkeypatch.setattr(
+        pricing,
+        "_map_text",
+        lambda: json.dumps(
+            {
+                "canonical": {
+                    "input_cost_per_token": 2,
+                    "output_cost_per_token": 4,
+                    "aliases": ["apelido"],
+                }
+            }
+        ),
+    )
+    card = pricing._rate_card("apelido")
+    assert card is not None
+    assert card["input"] == 2.0
+
+
+def test_pricing_source_does_not_import_litellm():
+    text = (Path(__file__).parents[1] / "zettel" / "pricing.py").read_text(encoding="utf-8")
+    assert "import litellm" not in text
+    assert 'files("litellm")' not in text
+
+
+def test_price_map_is_parsed_once_and_raw_is_dropped(monkeypatch):
+    from zettel import pricing
+
+    calls = {"n": 0}
+    real = pricing._map_text
+
+    def counted() -> str:
+        calls["n"] += 1
+        return real()
+
+    monkeypatch.setattr(pricing, "_map_text", counted)
+    assert estimate_llm_cost("claude-haiku-4-5", 10, 0) > 0
+    assert estimate_embed_cost("gemini-embedding-001", 1000, provider="gemini") > 0
+    assert calls["n"] == 1
+    assert pricing._cards_loaded
+    assert "claude-haiku-4-5" in pricing._cards
+    assert "gemini-embedding-001" in pricing._cards
 
 
 def test_local_provider_is_zero():

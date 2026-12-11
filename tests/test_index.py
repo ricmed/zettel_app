@@ -426,12 +426,10 @@ def test_gemini_builds_with_dimensions_and_marks_space(tmp_path, monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "chave-teste")
     fake = _fake_gemini([[3.0, 4.0]], [0.0, 2.0])
-    with patch("langchain_google_genai.GoogleGenerativeAIEmbeddings", return_value=fake) as ctor:
+    with patch("zettel.embedding_worker.gemini_embeddings", return_value=fake) as ctor:
         idx = VectorIndex(tmp_path / "chroma", "gemini", "gemini-embedding-001", dimensions=768)
-    kwargs = ctor.call_args.kwargs
-    assert kwargs["model"] == "gemini-embedding-001"
-    assert kwargs["output_dimensionality"] == 768
-    assert kwargs["google_api_key"] == "chave-teste"
+    assert ctor.call_args.args == ("gemini-embedding-001", 768)
+    assert "chave-teste" not in str(ctor.call_args)
     assert isinstance(idx.embedding_fn, _GeminiChromaEF)
     assert idx.get_stored_embedding_identity() == ("gemini", "gemini-embedding-001", 768)
 
@@ -442,7 +440,7 @@ def test_gemini_routes_query_side_and_normalizes(monkeypatch):
 
     monkeypatch.setenv("GOOGLE_API_KEY", "chave-teste")
     fake = _fake_gemini([[3.0, 4.0]], [0.0, 2.0])
-    with patch("langchain_google_genai.GoogleGenerativeAIEmbeddings", return_value=fake):
+    with patch("zettel.embedding_worker.gemini_embeddings", return_value=fake):
         ef = _GeminiChromaEF.build_from_config({"model": "gemini-embedding-001"})
 
     docs = ef(["documento"])
@@ -457,7 +455,7 @@ def test_gemini_routes_query_side_and_normalizes(monkeypatch):
 
 def test_gemini_config_never_persists_the_key(monkeypatch):
     monkeypatch.setenv("GOOGLE_API_KEY", "segredo")
-    with patch("langchain_google_genai.GoogleGenerativeAIEmbeddings") as ctor:
+    with patch("zettel.embedding_worker.gemini_embeddings") as ctor:
         ctor.return_value = _fake_gemini([], [])
         ef = _GeminiChromaEF.build_from_config(
             {"model": "gemini-embedding-001", "dimensions": 1536}
@@ -466,7 +464,8 @@ def test_gemini_config_never_persists_the_key(monkeypatch):
     assert ef.get_config() == {"model": "gemini-embedding-001", "dimensions": 1536}
     assert "segredo" not in str(ef.get_config())
     assert rebuilt.dimensions == 1536
-    assert ctor.call_args.kwargs["google_api_key"] == "segredo"
+    assert ctor.call_args.args == ("gemini-embedding-001", 1536)
+    assert "segredo" not in str(ctor.call_args)
 
 
 def _google_error(code: int) -> Exception:
@@ -489,7 +488,7 @@ def gemini_ef_no_wait(monkeypatch):
     monkeypatch.setattr(_GeminiChromaEF, "retry_jitter", 0.0)
 
     def build(fake):
-        with patch("langchain_google_genai.GoogleGenerativeAIEmbeddings", return_value=fake):
+        with patch("zettel.embedding_worker.gemini_embeddings", return_value=fake):
             return _GeminiChromaEF.build_from_config({"model": "gemini-embedding-001"})
 
     return build

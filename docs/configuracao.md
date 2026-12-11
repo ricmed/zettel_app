@@ -493,7 +493,7 @@ embedding:
   dimensions: 1024      # MRL; o Google recomenda 768 / 1536 / 3072. null = 3072
 ```
 
-Requer: `GOOGLE_API_KEY` (ou `GEMINI_API_KEY`) no `.env` — a mesma chave do LLM Gemini. Usa `GoogleGenerativeAIEmbeddings` (`langchain-google-genai`, já instalado).
+Requer: `GOOGLE_API_KEY` (ou `GEMINI_API_KEY`) no `.env` — a mesma chave do LLM Gemini. O cliente roda num processo filho (`python -m zettel.embedding_worker`), que não abre o Chroma e encerra depois de uma hora sem pedido. A normalização e a repetição de erro transitório ficam neste processo.
 
 - **Assimétrico:** texto indexado vai como `RETRIEVAL_DOCUMENT`; toda busca (`ask`, `catalog`, RAG do `connect`, `sync`) vai como `RETRIEVAL_QUERY`. Nada a configurar — o Chroma chama o lado de consulta do adaptador.
 - **Normalização:** abaixo de 3072 dimensões o Gemini não devolve vetores unitários; o adaptador normaliza, porque o piso de relevância assume norma 1.

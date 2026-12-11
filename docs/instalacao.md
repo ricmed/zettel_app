@@ -236,7 +236,7 @@ Tudo o que o pipeline usa já entra no `uv sync`:
 | `chromadb`, `langchain-*` | Índice vetorial e clientes de LLM de todos os provedores suportados (OpenAI, Anthropic, Gemini, Ollama, DeepSeek) |
 | `umap-learn`, `hdbscan`, `scikit-learn` | Clusterização dos MOCs (`zettel garden`) |
 | `langgraph` | Orquestração do `zettel article` |
-| `litellm` | Só o mapa de preços (`cost_per_token`); não é cliente de LLM |
+| `litellm` | Só o JSON de preços empacotado; o processo não importa o pacote |
 | `fastapi`, `uvicorn`, `jinja2` | Interface web |
 
 O grupo `dev` (`pytest`, `ruff`, `hypothesis` e plugins) também é instalado pelo `uv sync`. `uv sync --no-dev` o deixa de fora, como faz a imagem Docker.
