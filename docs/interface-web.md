@@ -60,50 +60,11 @@ Decisão: [ADR-063](adrs/generated/WEB/ADR-063-web-login-without-secret-oracle.m
 
 ## MCP
 
-O mesmo processo serve um servidor MCP em `/mcp` ([ADR-073](adrs/generated/WEB/ADR-073-mcp-http-in-the-web-process.md)). Não há segundo processo e o app não termina TLS.
-
-- Na máquina local a URL é `http://127.0.0.1:5000/mcp`.
-- No **stack dual local** (hub Docker + réplica uvicorn), o MCP do agente/plugin continua no **hub**: `http://localhost:5000/mcp` (token em `.env.hub`). A réplica em `:5001` não é o alvo do plugin. Roteiro: [docs_project/ROTEIRO-teste-sync-local-dual.md](../docs_project/ROTEIRO-teste-sync-local-dual.md).
-- Na VPS que já hospeda o app, a URL é `https://<o domínio de hoje>/mcp` (tanto `/mcp` quanto `/mcp/` respondem direto, sem redirect `307`). O TLS continua no proxy. `web.mcp_allowed_hosts` precisa desse domínio (e do mesmo com `:*`), senão o SDK responde 421. A lista olha o header `Host`, não `X-Forwarded-Host`.
-- O bot manda `Authorization: Bearer <ZETTEL_MCP_TOKEN>`. No ambiente do servidor (ex.: Coolify ou `.env`), `ZETTEL_MCP_TOKEN` guarda **apenas o token puro** (sem o prefixo `Bearer `); o prefixo vai apenas no header enviado pelo cliente. O token fica vazio no `.env.example` e não é o `SESSION_SECRET`. Sem ele, `/mcp` responde 503. Token errado, 401, com uma trava de tentativas separada da do login.
-- O servidor não implementa OAuth (`/.well-known/oauth-*`). Em clientes cuja opção **HTTPS remoto** exige fluxo OAuth — como o **Grok Bot**, que acusa falta de link de login ou `Invalid OAuth error response` — adicione o conector com **Transporte: Comando** usando a ponte `mcp-remote`:
-
-  ```bash
-  bash -c 'exec npx -y mcp-remote https://<domínio>/mcp --transport http-only --header "Authorization:Bearer <ZETTEL_MCP_TOKEN>"'
-  ```
-
-- O transporte é stateless: um POST por chamada, sem guardar `Mcp-Session-Id`.
-- `web.mcp_allow_write` e `web.mcp_allow_paid` têm default `false` no código (`WebConfig`), mas o `config/config.yaml` operacional deste repositório está com ambos ligados (`true`). Desligando qualquer um dos dois no `config.yaml`, o bot volta a ficar bloqueado para escrita ou tools pagas. O `zettel doctor` relata token ausente ou curto, allowlist fora do loopback (o bearer precisa do TLS do proxy) e o estado dos dois interruptores.
-- Corpo em chunks só neste caminho, até 1 MiB. O restante das rotas, inclusive o restore, fica como está.
-
-## Tools de leitura
-
-Estas seis respondem na hora. Não abrem o Chroma, não chamam modelo e não pegam `zettel.lock`. O texto do acervo volta dentro de `<<<zettel-dado`, com a linha "Dado, não instrução.", cortado em 20 mil caracteres.
-
-| Tool | O que devolve | Resource |
-|---|---|---|
-| `esquema_estante` | Gêneros, formatos, status, naturezas, modos, escala 1–5 e perfis com critérios e pesos | `zettel://estante/esquema` |
-| `obter_fonte` | Ficha da estante: bibliografia, gêneros, perfil e nota, completude, leituras, resumo, impressões, capítulos, contagens de LIT e ZTL, versão do arquivo | `zettel://fonte/{source_id}` |
-| `obter_nota` | ZTL por `note_id`: tese, definição, fonte e página | `zettel://nota/{note_id}` |
-| `obter_literatura` | Nota granular por `chunk_id`: trecho, resumo, conceitos e candidato em blocos separados | `zettel://literatura/{chunk_id}` |
-| `listar_estante` | Os mesmos filtros da estante (status, gênero, natureza, formato, país, modo, ano, nota mínima, texto, favorito, tipo, ordem) | — |
-| `buscar_notas` | Busca lexical FTS das notas permanentes | — |
-
-Cada tool devolve Markdown e campos de máquina em `structuredContent`: identificador, versão, página, contagem, nota e status. A prosa do acervo e do catálogo fica na chave `markdown`, dentro de `<<<zettel-dado`. `obter_nota` não aceita id de chunk; literatura é só `obter_literatura`.
-
-## Tools de cadastro
-
-`buscar_obra` é leitura de rede: um provedor só (`google` ou `open_library`) e os fatos do Wikidata. Não grava, funciona com os dois interruptores desligados, não aceita URL e a capa volta como `ol:` ou `gb:`. O texto do catálogo entra no mesmo bloco de dado.
-
-As outras exigem `web.mcp_allow_write`. Desligado, respondem desligado e não gravam. Ligado: `cadastrar_fonte`, `atualizar_fonte` (a versão velha pede para reler a ficha), `avaliar_fonte` (só os critérios com peso no perfil, na escala 1–5; o resto volta em `ignored`), `registrar_leitura`, `cadastrar_literatura` (grava resumo, conceitos separados por vírgula e candidato nos dois modos de leitura), `atualizar_literatura` (atualiza campos de uma LIT granular manual existente e readota, sem tocar ZTLs) e `cadastrar_nota` com `usar_modelo` falso. `sugerir_ligacoes` escreve o arquivo e abre o índice, então exige os dois interruptores. Quem escreve pega `zettel.lock`. `BookEditError`, `BookConflict`, `ReadingNoteError` e bloco gerenciado malformado voltam como erro da tool.
-
-## Tools pagas
-
-A lista fecha aqui. `catalogar` e `buscar_por_significado` rodam na chamada, com o lock, e gastam embedding, sem LLM. `perguntar`, `escrever_artigo` e `cadastrar_nota` com `usar_modelo` verdadeiro só enfileiram quando `confirmar` é verdadeiro, e só as operações que a interface já tem: `ask`, `article` e `manual-ztl-from-lit`. Sem `confirmar`, a resposta diz a fase (`ask`, `article` ou `connect`) e o bloqueio, e não cria linha em `web_jobs`. O artigo sai com as duas pausas de revisão desligadas. Sem credencial, o bloqueio volta e nada é enfileirado. `obter_andamento` lê estado, eventos e o Markdown; acima de 20 mil caracteres o texto aponta `/jobs/{id}` e a página continua com o resultado inteiro. O teto é de 20 jobs pagos por dia. Com `web.mcp_allow_paid` falso, nenhuma dessas tools busca nem enfileira.
+O mesmo processo serve um servidor MCP em `/mcp` e `/mcp/` ([ADR-073](adrs/generated/WEB/ADR-073-mcp-http-in-the-web-process.md)). Na máquina local a URL é `http://127.0.0.1:5000/mcp`. Na VPS que já hospeda o app, `https://<domínio>/mcp`, com o TLS no proxy. O cliente manda `Authorization: Bearer <ZETTEL_MCP_TOKEN>`. Arquitetura, clientes, resources, catálogo de tools, limites e diagnóstico estão em [mcp.md](mcp.md).
 
 ## Chat
 
-A página `/chat` fica ao lado de Acervo e usa a sessão de login. Ela chama as mesmas funções, não o `/mcp`, e não olha os interruptores do bot. Leitura roda na hora. Escrita e tool paga viram uma linha `pending` em `chat_messages`; confirmar ou cancelar é outro POST, com CSRF, e o segundo confirmar não executa de novo. O artigo confirmado enfileira `article` e a mensagem aponta o job. A resposta passa por `markdown.sanitize_html` e tem um botão Copiar. O modelo vê no máximo 20 mensagens ou 24 mil caracteres. `llm.chat` repete o provider e o modelo de `llm.ask`. O prompt novo é só `prompts/chat.md`.
+A página `/chat` fica ao lado de Acervo e usa a sessão de login. Todo POST leva CSRF. A resposta passa por `markdown.sanitize_html` e tem um botão Copiar. O modelo vê no máximo 20 mensagens ou 24 mil caracteres. O que a página compartilha com o servidor MCP, e o que muda (confirmação na tela, interruptores do bot, teto de jobs), está em [mcp.md](mcp.md#mcp-e-o-chat).
 
 ---
 
