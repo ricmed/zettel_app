@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import inspect
 import json
+import signal
 from io import StringIO
 
 import pytest
-from zettel.embedding_worker import ProcessEmbeddings, WorkerStatus, _die_with_parent, serve
+from zettel.embedding_worker import (
+    _PR_SET_PDEATHSIG,
+    ProcessEmbeddings,
+    WorkerStatus,
+    _die_with_parent,
+    serve,
+)
 from zettel.index import _GeminiChromaEF
 
 
@@ -132,7 +139,7 @@ def test_die_with_parent_keeps_running_when_parent_is_pid_1(monkeypatch):
     monkeypatch.setattr(worker_mod.os, "getppid", lambda: 1)
 
     _die_with_parent()
-    assert calls == [(1, 15)]
+    assert calls == [(_PR_SET_PDEATHSIG, int(signal.SIGTERM))]
 
 
 def test_die_with_parent_exits_when_ppid_changes_after_prctl(monkeypatch):

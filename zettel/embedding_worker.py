@@ -17,6 +17,7 @@ import ctypes
 import json
 import logging
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -27,6 +28,8 @@ logger = logging.getLogger(__name__)
 IDLE_SECONDS = 3600
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+# Linux prctl(2); not exported by the stdlib ``signal`` module.
+_PR_SET_PDEATHSIG = 1
 
 _pools: dict[tuple[str, int | None], ProcessEmbeddings] = {}
 _pools_lock = threading.Lock()
@@ -371,7 +374,7 @@ def _die_with_parent() -> None:
     prctl.argtypes = [ctypes.c_int, ctypes.c_ulong]
     prctl.restype = ctypes.c_int
     parent = os.getppid()
-    prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM
+    prctl(_PR_SET_PDEATHSIG, signal.SIGTERM)
     if os.getppid() != parent:
         raise SystemExit(0)
 
