@@ -62,6 +62,49 @@
     label.textContent = text;
   }
 
+  function isScriptUrl(value) {
+    return value.replace(/[\u0000-\u0020]+/g, "").toLowerCase().startsWith("javascript:");
+  }
+
+  function showServerPage(body) {
+    const parsed = new DOMParser().parseFromString(body, "text/html");
+    const root = parsed.documentElement;
+    if (!root) {
+      release();
+      showMessage("Não foi possível enviar o arquivo.");
+      return;
+    }
+    const theme = document.documentElement.dataset.theme;
+    const scheme = document.documentElement.style.colorScheme;
+    const blocked = new Set(["script", "iframe", "object", "embed", "base"]);
+    for (const node of [root, ...root.querySelectorAll("*")]) {
+      const equiv = (node.getAttribute("http-equiv") || "").toLowerCase();
+      if (blocked.has(node.localName) || equiv === "refresh" || equiv === "set-cookie") {
+        node.remove();
+        continue;
+      }
+      for (const attr of [...node.attributes]) {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith("on") || name === "srcdoc" || name === "style") {
+          node.removeAttribute(attr.name);
+        } else if (
+          (name === "href" || name === "src" || name === "action" || name === "formaction") &&
+          isScriptUrl(attr.value)
+        ) {
+          node.removeAttribute(attr.name);
+        }
+      }
+    }
+    if (theme) root.dataset.theme = theme;
+    if (scheme) root.style.colorScheme = scheme;
+    document.replaceChild(document.adoptNode(root), document.documentElement);
+    for (const src of ["/static/theme-init.js", "/static/theme-toggle.js"]) {
+      const tag = document.createElement("script");
+      tag.src = src;
+      document.body.appendChild(tag);
+    }
+  }
+
   fileInput.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
     showChosen(file);
@@ -125,9 +168,7 @@
       const body = next.responseText || "";
       const trimmed = body.trimStart();
       if (trimmed.startsWith("<!") || trimmed.toLowerCase().startsWith("<html")) {
-        document.open();
-        document.write(body);
-        document.close();
+        showServerPage(body);
         return;
       }
       release();

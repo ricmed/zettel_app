@@ -113,6 +113,8 @@ def test_backup_page_requires_login_csrf_and_a_passphrase(tmp_path, monkeypatch)
         assert "upload.onprogress" in script.text
         assert "FormData" in script.text
         assert "beforeunload" in script.text
+        assert "DOMParser" in script.text
+        assert "document.write" not in script.text
         assert "passphrase" not in script.text
         assert "URLSearchParams" not in script.text
         assert 'maxlength="25"' not in page.text
