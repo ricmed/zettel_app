@@ -953,6 +953,19 @@ def _leitura_form(book: Any, values: dict[str, Any]) -> dict[str, Any]:
         "subjects": list(meta.get("subjects") or []),
         "favorite": "1" if meta.get("favorite") else "",
     }
+    # Vazio não apaga o que a ficha já tem. Natureza e modo vazios são a
+    # escolha "Automático" e por isso entram. Favorito ausente também fica.
+    keeps_current_when_blank = {
+        "title",
+        "authors",
+        "pages",
+        "code_number",
+        "format",
+        "status",
+        "favorite",
+        "genres_extra",
+        "subjects_extra",
+    }
     owned = (
         "title",
         "authors",
@@ -969,10 +982,12 @@ def _leitura_form(book: Any, values: dict[str, Any]) -> dict[str, Any]:
         "favorite",
     )
     for key in owned:
-        if key in values:
-            form[key] = values[key]
-    if "favorite" not in values:
-        form["favorite"] = ""
+        if key not in values:
+            continue
+        posted = values[key]
+        if key in keeps_current_when_blank and posted in ("", None):
+            continue
+        form[key] = posted
     return form
 
 

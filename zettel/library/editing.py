@@ -193,12 +193,10 @@ def apply_reading_end(book: Book, raw_date: Any) -> None:
     if end is None or end != text:
         raise BookEditError(f"Data inválida: {text!r} (use AAAA-MM-DD).")
     readings = _readings(book)
-    if readings and not readings[-1]["end"]:
+    if readings:
         start = readings[-1]["start"]
         if start and start > end:
             raise BookEditError("O término é anterior ao início da leitura.")
-        readings[-1]["end"] = end
-    elif readings:
         readings[-1]["end"] = end
     else:
         readings.append({"start": None, "end": end})

@@ -332,6 +332,7 @@
     </div>
     {% if book.genres and not auto_nature %}<p class="alert error field-help" role="status">Os gêneros marcados misturam ficção e não ficção, então a natureza ficou indefinida e o perfil pode não ser o esperado. Num romance, prefira <b>Ficção Psicológica</b>/<b>Ficção Filosófica</b> a Psicologia/Filosofia, ou escolha a natureza abaixo.</p>{% endif %}
     <p class="muted field-help"><b>Automático</b> decide pelos gêneros marcados acima, conforme <code>config/library.yaml</code>: cada gênero diz se é ficção ou não ficção (Romance é ficção, Técnico não; Clássico não pesa), e a natureza fica indefinida se os gêneros discordarem. O modo de leitura é <b>Reflexão</b> para ficção e para gêneros reflexivos (filosofia, psicologia, biografia…), e <b>Conceito</b> nos demais. Escolha um valor só para fugir dessa regra neste livro.</p>
+    <input type="hidden" name="favorite" value="0">
     <label class="check"><input type="checkbox" name="favorite" value="1" {% if m.favorite %}checked{% endif %}> Favorito</label>
     <button class="button primary" type="submit">Salvar leitura</button>
   </form>

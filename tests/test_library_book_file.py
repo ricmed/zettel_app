@@ -179,3 +179,17 @@ def test_an_open_fence_in_the_summary_does_not_swallow_the_note():
     assert bf.section_text(body, bf.SUMMARY_HEADING) == "Código:\n\n```python\nx = 1\n```"
     assert bf.section_text(body, bf.IMPRESSIONS_HEADING) == "Gostei."
     assert "<!-- zettel:auto-book-notes:start -->" in body
+
+
+def test_replacing_a_reading_end_refuses_a_date_before_the_start(tmp_path):
+    from zettel.library.editing import BookEditError, apply_reading_end
+
+    cfg = library_config(tmp_path)
+    book = bf.create_book(cfg, {"title": "Duna", "format": "fisico"})
+    book.meta["readings"] = [{"start": "2024-06-01", "end": "2024-06-10"}]
+    book.meta["status"] = "lido"
+    with pytest.raises(BookEditError, match="anterior"):
+        apply_reading_end(book, "2024-05-01")
+    assert book.meta["readings"] == [{"start": "2024-06-01", "end": "2024-06-10"}]
+    apply_reading_end(book, "2024-06-20")
+    assert book.meta["readings"] == [{"start": "2024-06-01", "end": "2024-06-20"}]
