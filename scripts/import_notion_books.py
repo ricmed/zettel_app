@@ -263,7 +263,7 @@ def build_entry(row: dict[str, str], page: Path | None, schema: LibrarySchema) -
         "authors": "\n".join(split_authors(row["Autor"])),
         "original_title": row["Título Original"].strip(),
         "series": row["Série"].strip(),
-        "pages": row["Pág Totais"].strip(),
+        "page_count": row["Pág Totais"].strip(),
         "country": row["Pais"].strip(),
         "original_publication_year": row["Ano Publicação Original"].strip(),
         "isbn": isbn,

@@ -98,7 +98,7 @@ class BookCandidate:
             "title": title,
             "authors": "\n".join(self.authors),
             "isbn": self.isbn,
-            "pages": str(self.pages or ""),
+            "page_count": str(self.pages or ""),
             "original_publication_year": str(self.first_year or ""),
             "publisher": self.publisher,
             "place": self.place,

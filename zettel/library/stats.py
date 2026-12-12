@@ -96,7 +96,7 @@ def build_dashboard(
     kpis = {
         "books": len(books),
         "read_in_year": len({r["source_id"] for r in in_year}),
-        "pages_in_year": sum(r.get("pages") or 0 for r in in_year),
+        "pages_in_year": sum(r.get("page_count") or 0 for r in in_year),
         "reading_now": sum(1 for b in books if b.get("status") in ("lendo", "relendo")),
         "average_score": _fmt(sum(scored) / len(scored)) if scored else "—",
         "rated": len(scored),

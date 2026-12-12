@@ -29,7 +29,7 @@ _SHELF_COLUMNS = (
     "original_title",
     "series",
     "series_number",
-    "pages",
+    "page_count",
     "cover",
     "ratings_json",
     "rating_profile",
@@ -206,7 +206,7 @@ class BooksMixin(StateBase):
             "SELECT s.source_id, r.key AS position, "
             "json_extract(r.value, '$.start') AS start_date, "
             "json_extract(r.value, '$.end') AS end_date, "
-            "s.pages, s.format, s.genres_json, s.country, s.nature, s.score "
+            "s.page_count, s.format, s.genres_json, s.country, s.nature, s.score "
             "FROM sources s, json_each(COALESCE(s.readings_json, '[]')) r "
             f"WHERE s.document_type IN ({placeholders(document_types)}) "
             "ORDER BY end_date",

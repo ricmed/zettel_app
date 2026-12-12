@@ -206,9 +206,9 @@ def test_year_chart_is_the_last_ten_years_and_scores_leave_zero(tmp_path):
 
         def list_shelf_readings(self, _types):
             return [
-                {"end_date": "1998-06-01", "source_id": "a", "pages": 10},
-                {"end_date": "2016-06-01", "source_id": "a", "pages": 10},
-                {"end_date": "2026-01-02", "source_id": "b", "pages": 10},
+                {"end_date": "1998-06-01", "source_id": "a", "page_count": 10},
+                {"end_date": "2016-06-01", "source_id": "a", "page_count": 10},
+                {"end_date": "2026-01-02", "source_id": "b", "page_count": 10},
             ]
 
     cfg = library_config(tmp_path)
@@ -262,3 +262,24 @@ def test_library_health_reports_a_broken_vocabulary(tmp_path):
     cfg = library_config(tmp_path, rating_path=tmp_path / "nada.yaml")
     ok, detail = library_health(cfg)
     assert not ok and "nada.yaml" in detail
+
+
+def test_the_mirror_reads_page_count_and_ignores_an_integer_pages(tmp_path):
+    from zettel.library.source_body import refresh_source_header
+
+    cfg = library_config(tmp_path)
+    db = library_db(cfg)
+    book = bf.create_book(cfg, {"title": "Contagem"})
+    book.meta["pages"] = 320
+    saved = bf.save_book(cfg, book, expected_version=book.version)
+    refresh(db, cfg)
+    assert db.get_source(saved.source_id)["page_count"] is None
+
+    loaded = bf.load_book(cfg, saved.source_id)
+    refresh_source_header(loaded, vault_timezone=cfg.vault_timezone)
+    assert loaded.meta["page_count"] == 320
+    assert "pages" not in loaded.meta
+    bf.save_book(cfg, loaded, expected_version=loaded.version)
+    refresh(db, cfg)
+    assert db.get_source(saved.source_id)["page_count"] == 320
+    db.close()

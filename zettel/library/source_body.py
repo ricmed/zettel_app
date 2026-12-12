@@ -41,7 +41,7 @@ READER_FIELDS = (
     "rating_profile",
     "score",
     "favorite",
-    "pages",
+    "page_count",
     "work_id",
 )
 LIST_FIELDS = frozenset({"genres", "subjects", "readings"})
@@ -86,7 +86,7 @@ def reader_fields_from_row(row: dict[str, Any]) -> dict[str, Any]:
         text = str(row.get(key) or "").strip()
         if text:
             fields[key] = text
-    for key in ("code_number", "series_number", "original_publication_year", "pages"):
+    for key in ("code_number", "series_number", "original_publication_year", "page_count"):
         value = row.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
             fields[key] = value
@@ -163,13 +163,28 @@ def assemble_body(
     return "\n\n".join(part for part in parts if part) + "\n"
 
 
+def promote_page_count(meta: dict[str, Any]) -> None:
+    """Inteiro em ``pages`` vira ``page_count``. Texto permanece o intervalo.
+
+    Quem regrava o SRC classifica o valor uma vez. O leitor não consulta ``pages``.
+    """
+    pages = meta.get("pages")
+    if isinstance(pages, bool) or not isinstance(pages, int):
+        return
+    if blank(meta.get("page_count")):
+        meta["page_count"] = pages
+    meta.pop("pages", None)
+
+
 def merge_frontmatter(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     """O cabeçalho novo por cima do antigo, sem apagar leitura nem ``created_at``.
 
     Uma chave de leitor que o cabeçalho novo traz vazia não apaga a que já
-    estava no arquivo. ``book_id`` não entra.
+    estava no arquivo. ``book_id`` não entra. Um ``pages`` inteiro vira
+    ``page_count`` antes da fusão, para o intervalo novo ocupar a chave.
     """
     merged = {key: value for key, value in old.items() if key != "book_id"}
+    promote_page_count(merged)
     for key, value in new.items():
         if key == "book_id":
             continue
@@ -261,6 +276,7 @@ _GAP_LABELS = {
     "original_language": "idioma",
     "original_publication_year": "ano da primeira publicação",
     "pages": "páginas",
+    "page_count": "páginas",
     "edition": "edição",
     "translator": "tradutor",
     "isbn": "ISBN",
@@ -282,7 +298,7 @@ _SHELF_EXTRAS = (
     "country",
     "original_language",
     "original_publication_year",
-    "pages",
+    "page_count",
     "edition",
     "translator",
 )
@@ -292,7 +308,7 @@ def refresh_source_header(book: Any, *, vault_timezone: str) -> None:
     """Regrava cabeçalho e ABNT a partir da ficha, sem apagar resumo nem impressões.
 
     Paginação, custo e a bibliografia que o formulário não editou voltam do meta
-    atual. ``pages`` inteiro continua contagem do leitor e não entra na ABNT.
+    atual. Um ``pages`` inteiro vira ``page_count`` e não entra na ABNT.
     """
     from zettel.bibliography import (
         bibliographic_metadata_from_shelf,
@@ -302,6 +318,7 @@ def refresh_source_header(book: Any, *, vault_timezone: str) -> None:
     from zettel.vault import build_source_note
 
     meta = book.meta
+    promote_page_count(meta)
     source_id = str(getattr(book, "source_id", "") or meta.get("source_id") or "")
     citekey = str(meta.get("citekey") or "").strip() or source_id.lstrip("@")
     authors = [str(item).strip() for item in book.authors if str(item).strip()]
@@ -343,6 +360,9 @@ def _gap_blank(meta: dict[str, Any], field: str) -> bool:
         if isinstance(raw, str):
             raw = [raw]
         return not [item for item in (raw or []) if str(item).strip()]
+    if field == "page_count":
+        value = meta.get("page_count")
+        return isinstance(value, bool) or not isinstance(value, int)
     if field == "pages":
         value = meta.get("pages")
         if (

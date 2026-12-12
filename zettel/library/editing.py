@@ -28,7 +28,7 @@ from zettel.library.schema import LibrarySchema
 
 MAX_TEXT = 20_000
 _TEXT_FIELDS = ("title", "original_title", "series", "country", "original_language", "isbn")
-_INT_FIELDS = ("series_number", "pages", "original_publication_year", "code_number")
+_INT_FIELDS = ("series_number", "page_count", "original_publication_year", "code_number")
 
 
 class BookEditError(ValueError):
@@ -54,9 +54,6 @@ def apply_metadata(book: Book, form: dict[str, Any], schema: LibrarySchema) -> N
     book.meta["title"] = title
     for key in _INT_FIELDS:
         raw = str(form.get(key) or "").strip()
-        if key == "pages" and raw and as_int(raw) is None:
-            book.meta["pages"] = raw[:80]
-            continue
         value = as_int(raw)
         if raw and (value is None or value < 0):
             raise BookEditError(f"Valor inválido para {key}: {raw!r}.")
@@ -290,20 +287,6 @@ def apply_work(book: Book, form: dict[str, Any]) -> None:
         book.meta[key] = value
 
 
-def stored_pages(value: Any) -> int | str | None:
-    """Inteiro ou texto só de dígitos é contagem. Hífen ou texto fica o intervalo."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    text = str(value or "").strip()
-    if not text:
-        return None
-    if text.isdecimal():
-        return int(text)
-    return text[:80]
-
-
 def fill_missing(book: Book, found: dict[str, Any]) -> list[str]:
     """Preenche só o que a ficha não tem com o que a pesquisa achou; devolve as chaves.
 
@@ -317,7 +300,7 @@ def fill_missing(book: Book, found: dict[str, Any]) -> list[str]:
         if not _clean(book.meta.get(key)) and _clean(found.get(key)):
             book.meta[key] = _clean(found[key])
             changed.append(key)
-    for key in ("pages", "original_publication_year"):
+    for key in ("page_count", "original_publication_year"):
         value = as_int(found.get(key))
         if as_int(book.meta.get(key)) is None and value:
             book.meta[key] = value

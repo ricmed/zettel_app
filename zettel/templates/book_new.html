@@ -114,7 +114,8 @@
     <label>Formato <select name="format">{% for k, v in format_labels.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
     <label>Status <select name="status">{% for k, v in status_labels.items() %}<option value="{{ k }}" {% if k == initial_status %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
     <label>ISBN <input type="text" name="isbn" maxlength="20" value="{{ p.isbn or '' }}"></label>
-    <label>Páginas <input type="text" name="pages" maxlength="80" value="{{ p.pages or '' }}"></label>
+    <label>Páginas <input type="number" name="page_count" min="0" value="{{ p.page_count or '' }}"></label>
+    {% if p.pages %}<input type="hidden" name="pages" value="{{ p.pages }}">{% endif %}
   </div>
   <div class="form-row">
     <label>País do autor <input type="text" name="country" maxlength="80" placeholder="Brasil" value="{{ p.country or '' }}"></label>
