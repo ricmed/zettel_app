@@ -228,3 +228,171 @@ def write_source_preserving(
         body = assemble_body(body, [], render_notes(notes))
     path.parent.mkdir(parents=True, exist_ok=True)
     safe_write_note(path, meta, body)
+
+
+_HEADER_PASSTHROUGH = (
+    "total_pages_file",
+    "total_pages_book",
+    "page_offset",
+    "page_offset_confidence",
+    "content_start_file_page",
+    "content_start_book_page",
+    "processing_status",
+    "total_chunks",
+    "docling_config_hash",
+    "cost_usd_total",
+    "cost_usd_llm",
+    "cost_usd_embedding",
+    "tokens_prompt",
+    "tokens_completion",
+    "tokens_embedding",
+)
+
+_GAP_LABELS = {
+    "authors": "autor",
+    "title": "título",
+    "place": "local",
+    "publisher": "editora",
+    "year": "ano",
+    "subtitle": "subtítulo",
+    "original_title": "título original",
+    "series": "série",
+    "country": "país",
+    "original_language": "idioma",
+    "original_publication_year": "ano da primeira publicação",
+    "pages": "páginas",
+    "edition": "edição",
+    "translator": "tradutor",
+    "isbn": "ISBN",
+    "series_number": "número na série",
+    "institution": "instituição",
+    "degree": "grau",
+    "journal": "periódico",
+    "chapter_authors": "autores do capítulo",
+    "chapter_title": "título do capítulo",
+    "book_title": "título do livro",
+    "url": "URL",
+    "accessed_at": "data de acesso",
+    "event_name": "evento",
+}
+_SHELF_EXTRAS = (
+    "subtitle",
+    "original_title",
+    "series",
+    "country",
+    "original_language",
+    "original_publication_year",
+    "pages",
+    "edition",
+    "translator",
+)
+
+
+def refresh_source_header(book: Any, *, vault_timezone: str) -> None:
+    """Regrava cabeçalho e ABNT a partir da ficha, sem apagar resumo nem impressões.
+
+    Paginação, custo e a bibliografia que o formulário não editou voltam do meta
+    atual. ``pages`` inteiro continua contagem do leitor e não entra na ABNT.
+    """
+    from zettel.bibliography import (
+        bibliographic_metadata_from_shelf,
+        format_abnt,
+        frontmatter_biblio_fields,
+    )
+    from zettel.vault import build_source_note
+
+    meta = book.meta
+    source_id = str(getattr(book, "source_id", "") or meta.get("source_id") or "")
+    citekey = str(meta.get("citekey") or "").strip() or source_id.lstrip("@")
+    authors = [str(item).strip() for item in book.authors if str(item).strip()]
+    year = meta.get("year")
+    if isinstance(year, str) and year.isdecimal():
+        year = int(year)
+    if isinstance(year, bool) or not isinstance(year, int):
+        year = None
+    biblio = bibliographic_metadata_from_shelf(meta)
+    reference = format_abnt(biblio).strip()
+    passed = {
+        key: meta[key] for key in _HEADER_PASSTHROUGH if key in meta and meta[key] not in (None, "")
+    }
+    new_meta, new_body = build_source_note(
+        source_id,
+        citekey,
+        str(meta.get("title") or ""),
+        authors,
+        year,
+        str(meta.get("origin_path") or ""),
+        str(meta.get("origin_type") or "md"),
+        str(meta.get("checksum") or ""),
+        origin=str(meta.get("origin") or "manual"),
+        document_type=biblio.document_type,
+        biblio_fields=frontmatter_biblio_fields(biblio) or None,
+        abnt_reference=reference or None,
+        vault_timezone=vault_timezone,
+        **passed,
+    )
+    book.meta = merge_frontmatter(dict(meta), new_meta)
+    book.body = merge_body(new_body, book.body or "", notes=None)
+
+
+def _gap_blank(meta: dict[str, Any], field: str) -> bool:
+    if field == "authors":
+        raw = meta.get("author")
+        if raw in (None, "", []):
+            raw = meta.get("authors")
+        if isinstance(raw, str):
+            raw = [raw]
+        return not [item for item in (raw or []) if str(item).strip()]
+    if field == "pages":
+        value = meta.get("pages")
+        if (
+            meta.get("document_type") == "capitulo_livro"
+            and isinstance(value, int)
+            and not isinstance(value, bool)
+        ):
+            return True
+        return blank(value)
+    if field in ("year", "original_publication_year", "series_number"):
+        value = meta.get(field)
+        return isinstance(value, bool) or not isinstance(value, int)
+    value = meta.get(field)
+    if isinstance(value, str):
+        return not value.strip()
+    return blank(value)
+
+
+def shelf_gaps(meta: dict[str, Any]) -> list[str]:
+    """O que a ficha ainda não tem. A lista informa; não recusa a gravação.
+
+    Os obrigatórios da ABNT entram pelo tipo. Subtítulo, país e o restante da
+    obra entram em qualquer tipo. Formato, status e tipo preenchidos pelo padrão
+    ficam de fora. Periódico não aparece como falta de um livro.
+    """
+    from zettel.bibliography import DOCUMENT_TYPES, REQUIRED_FIELDS
+
+    document_type = str(meta.get("document_type") or "livro")
+    if document_type not in DOCUMENT_TYPES:
+        document_type = "livro"
+    labels: list[str] = []
+    seen: set[str] = set()
+
+    def add(field: str) -> None:
+        if field in seen:
+            return
+        seen.add(field)
+        if _gap_blank(meta, field):
+            labels.append(_GAP_LABELS[field])
+
+    for field in REQUIRED_FIELDS[document_type]:
+        add(field)
+    for field in _SHELF_EXTRAS:
+        add(field)
+    if not _gap_blank(meta, "series") and _gap_blank(meta, "series_number"):
+        add("series_number")
+    if document_type in ("livro", "capitulo_livro"):
+        add("isbn")
+    readings = meta.get("readings") if isinstance(meta.get("readings"), list) else []
+    finished = any(isinstance(item, dict) and item.get("end") for item in readings)
+    if meta.get("status") == "lido" and not finished:
+        labels.append("término da leitura")
+    return labels

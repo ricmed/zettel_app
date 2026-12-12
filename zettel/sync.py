@@ -460,7 +460,14 @@ _BIBLIO_KEYS = (
 
 def _bibliography(meta: dict, authors: list[str]) -> dict[str, Any]:
     """The SRC's bibliographic fields, in the JSON form SQLite stores (dates as text)."""
-    payload = {k: meta[k] for k in _BIBLIO_KEYS if k in meta and meta[k] not in (None, "", [])}
+    payload = {}
+    for key in _BIBLIO_KEYS:
+        if key not in meta or meta[key] in (None, "", []):
+            continue
+        # An int is the shelf count. A string, even "320", stays bibliographic.
+        if key == "pages" and isinstance(meta[key], int) and not isinstance(meta[key], bool):
+            continue
+        payload[key] = meta[key]
     if authors and "authors" not in payload:
         payload["authors"] = list(authors)
     if meta.get("year") is not None and "year" not in payload:

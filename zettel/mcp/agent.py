@@ -18,6 +18,65 @@ MESSAGE_CAP = 20
 CHAR_CAP = 24_000
 ROUND_CAP = 4
 
+_SOURCE_FIELDS = (
+    "source_id",
+    "version",
+    "title",
+    "authors",
+    "format",
+    "status",
+    "genres",
+    "subjects",
+    "nature",
+    "reading_mode",
+    "summary",
+    "impressions",
+    "year",
+    "isbn",
+    "publisher",
+    "place",
+    "document_type",
+    "subtitle",
+    "original_title",
+    "series",
+    "series_number",
+    "country",
+    "original_language",
+    "original_publication_year",
+    "pages",
+    "reading_end",
+    "edition",
+    "translator",
+    "doi",
+    "journal",
+    "volume",
+    "issue",
+    "url",
+    "accessed_at",
+    "site_name",
+    "published_at",
+    "institution",
+    "course",
+    "discipline",
+    "degree",
+    "advisor",
+    "event_name",
+    "report_number",
+    "chapter_authors",
+    "chapter_title",
+    "book_title",
+    "book_editors",
+)
+
+
+def _source_parameters(required: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {name: {"type": "string"} for name in _SOURCE_FIELDS},
+        "required": required,
+    }
+
+
 READ_TOOLS = frozenset(
     {
         "esquema_estante",
@@ -129,12 +188,19 @@ TOOL_SPECS = [
     },
     {
         "name": "cadastrar_fonte",
-        "description": "Pede confirmação para criar uma ficha.",
-        "parameters": {
-            "type": "object",
-            "properties": {"title": {"type": "string"}},
-            "required": ["title"],
-        },
+        "description": (
+            "Pede confirmação para criar uma ficha. "
+            "Autores, um nome por linha. Quadrinho é gênero, não tipo."
+        ),
+        "parameters": _source_parameters(["title"]),
+    },
+    {
+        "name": "atualizar_fonte",
+        "description": (
+            "Pede confirmação para atualizar uma ficha. "
+            "Argumento vazio mantém o valor. Autores, um nome por linha."
+        ),
+        "parameters": _source_parameters(["source_id", "version"]),
     },
     {
         "name": "cadastrar_nota",
@@ -277,11 +343,18 @@ def _turn(cfg, application, conn, thread_id: str, llm) -> None:
             args = call.get("args") if isinstance(call.get("args"), dict) else {}
             args.pop("confirmar", None)
             if name in GATED_TOOLS:
+                body = card_text(name, args)
+                if name in ("cadastrar_fonte", "atualizar_fonte"):
+                    from zettel.mcp.tools_write import shelf_preview
+
+                    gaps = shelf_preview(cfg, name, args)
+                    listed = ", ".join(gaps) if gaps else "nada"
+                    body = f"{body}\nFaltando: {listed}."
                 add_message(
                     conn,
                     thread_id,
                     role="card",
-                    body=card_text(name, args),
+                    body=body,
                     tool_name=name,
                     arguments=args,
                     status="pending",

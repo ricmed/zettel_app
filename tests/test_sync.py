@@ -1086,3 +1086,11 @@ def test_a_hand_named_moc_that_drops_a_note_removes_its_backref(cfg, db):
     run_sync_manual(cfg, db, FakeVectorIndex())
 
     assert not read_managed_block(note.read_text(encoding="utf-8"), "auto-moc-backrefs")
+
+
+def test_integer_pages_stay_out_of_the_bibliography_copy():
+    from zettel.sync import _bibliography
+
+    assert "pages" not in _bibliography({"title": "Livro", "pages": 320}, [])
+    assert _bibliography({"title": "Cap", "pages": "45-67"}, [])["pages"] == "45-67"
+    assert _bibliography({"title": "Tese", "pages": "320"}, [])["pages"] == "320"

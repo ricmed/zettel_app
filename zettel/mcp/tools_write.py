@@ -33,14 +33,20 @@ def register_write(server: MCPServer, cfg: Any, application: Any = None) -> None
         (
             "cadastrar_fonte",
             (
-                "Cria a ficha da estante. Título obrigatório. "
-                "Formato: fisico, digital ou audiolivro."
+                "Cria a ficha. Título obrigatório. Tipos: livro, capitulo_livro, "
+                "artigo_periodico, artigo_internet, material_curso, tese, anais_evento, "
+                "relatorio. Quadrinho é gênero, não tipo. Autores, um nome por linha. "
+                "Capítulo de livro grava e a estante não o lista."
             ),
             _bound_cadastrar(cfg),
         ),
         (
             "atualizar_fonte",
-            "Grava a ficha se a versão ainda for a lida. Versão velha pede para reler.",
+            (
+                "Grava obra, edição e leitura se a versão ainda for a lida. "
+                "Argumento vazio mantém o valor. Versão velha pede para reler. "
+                "Autores, um nome por linha."
+            ),
             _bound_atualizar(cfg),
         ),
         (
@@ -121,28 +127,39 @@ def _bound_cadastrar(cfg):
         place: str = "",
         document_type: str = "livro",
         cover_ref: str = "",
+        subtitle: str = "",
+        original_title: str = "",
+        series: str = "",
+        series_number: str = "",
+        country: str = "",
+        original_language: str = "",
+        original_publication_year: str = "",
+        pages: str = "",
+        reading_end: str = "",
+        edition: str = "",
+        translator: str = "",
+        doi: str = "",
+        journal: str = "",
+        volume: str = "",
+        issue: str = "",
+        url: str = "",
+        accessed_at: str = "",
+        site_name: str = "",
+        published_at: str = "",
+        institution: str = "",
+        course: str = "",
+        discipline: str = "",
+        degree: str = "",
+        advisor: str = "",
+        event_name: str = "",
+        report_number: str = "",
+        chapter_authors: str = "",
+        chapter_title: str = "",
+        book_title: str = "",
+        book_editors: str = "",
     ) -> Any:
-        return answer(
-            *_cadastrar(
-                cfg,
-                title=title,
-                format=format,
-                authors=authors,
-                status=status,
-                genres=genres,
-                subjects=subjects,
-                nature=nature,
-                reading_mode=reading_mode,
-                summary=summary,
-                impressions=impressions,
-                year=year,
-                isbn=isbn,
-                publisher=publisher,
-                place=place,
-                document_type=document_type,
-                cover_ref=cover_ref,
-            )
-        )
+        payload = {key: value for key, value in locals().items() if key != "cfg"}
+        return answer(*_cadastrar(cfg, **payload))
 
     return cadastrar_fonte
 
@@ -161,24 +178,44 @@ def _bound_atualizar(cfg):
         reading_mode: str = "",
         summary: str = "",
         impressions: str = "",
+        year: str = "",
+        isbn: str = "",
+        publisher: str = "",
+        place: str = "",
+        document_type: str = "",
+        subtitle: str = "",
+        original_title: str = "",
+        series: str = "",
+        series_number: str = "",
+        country: str = "",
+        original_language: str = "",
+        original_publication_year: str = "",
+        pages: str = "",
+        reading_end: str = "",
+        edition: str = "",
+        translator: str = "",
+        doi: str = "",
+        journal: str = "",
+        volume: str = "",
+        issue: str = "",
+        url: str = "",
+        accessed_at: str = "",
+        site_name: str = "",
+        published_at: str = "",
+        institution: str = "",
+        course: str = "",
+        discipline: str = "",
+        degree: str = "",
+        advisor: str = "",
+        event_name: str = "",
+        report_number: str = "",
+        chapter_authors: str = "",
+        chapter_title: str = "",
+        book_title: str = "",
+        book_editors: str = "",
     ) -> Any:
-        return answer(
-            *_atualizar(
-                cfg,
-                source_id=source_id,
-                version=version,
-                title=title,
-                format=format,
-                authors=authors,
-                status=status,
-                genres=genres,
-                subjects=subjects,
-                nature=nature,
-                reading_mode=reading_mode,
-                summary=summary,
-                impressions=impressions,
-            )
-        )
+        payload = {key: value for key, value in locals().items() if key != "cfg"}
+        return answer(*_atualizar(cfg, **payload))
 
     return atualizar_fonte
 
@@ -299,6 +336,11 @@ def _public(exc: BaseException) -> str:
     return text[:500]
 
 
+def _names(value: str) -> list[str]:
+    """Um nome por linha. Vírgula não separa: "Tolkien, J. R. R." é uma pessoa."""
+    return [item.strip() for item in str(value or "").splitlines() if item.strip()][:40]
+
+
 def _items(value: str) -> list[str]:
     parts = str(value or "").replace("\n", ",").split(",")
     return [item.strip() for item in parts if item.strip()][:40]
@@ -331,17 +373,32 @@ def _finish(cfg, db, book) -> Any:
 
 
 def _form(book, **overlay) -> dict[str, Any]:
+    meta = book.meta
     current = {
         "title": book.title,
         "authors": "\n".join(book.authors),
         "format": book.format or "fisico",
         "status": book.status or "quero_ler",
         "genres": list(book.genres),
-        "subjects": list(book.meta.get("subjects") or []),
-        "nature": book.meta.get("nature") or "",
-        "reading_mode": book.meta.get("reading_mode") or "",
-        "favorite": "1" if book.meta.get("favorite") else "",
-        "code_number": str(book.meta.get("code_number") or ""),
+        "subjects": list(meta.get("subjects") or []),
+        "nature": meta.get("nature") or "",
+        "reading_mode": meta.get("reading_mode") or "",
+        "favorite": "1" if meta.get("favorite") else "",
+        "code_number": str(meta.get("code_number") or ""),
+        "original_title": meta.get("original_title") or "",
+        "series": meta.get("series") or "",
+        "country": meta.get("country") or "",
+        "original_language": meta.get("original_language") or "",
+        "isbn": meta.get("isbn") or "",
+        "series_number": ""
+        if meta.get("series_number") is None
+        else str(meta.get("series_number")),
+        "original_publication_year": (
+            ""
+            if meta.get("original_publication_year") is None
+            else str(meta.get("original_publication_year"))
+        ),
+        "pages": "" if meta.get("pages") in (None, "") else str(meta.get("pages")),
     }
     for key, value in overlay.items():
         if value not in ("", None, []):
@@ -439,6 +496,202 @@ def _catalog_text(found, facts) -> str:
     return "\n\n".join(rows)
 
 
+_TOOL_BIBLIO = (
+    "subtitle",
+    "edition",
+    "translator",
+    "publisher",
+    "place",
+    "isbn",
+    "url",
+    "accessed_at",
+    "site_name",
+    "published_at",
+    "institution",
+    "course",
+    "discipline",
+    "degree",
+    "advisor",
+    "event_name",
+    "report_number",
+    "chapter_title",
+    "book_title",
+    "journal",
+    "volume",
+    "issue",
+    "doi",
+)
+
+
+def _document_type(raw: str, *, default: str) -> str:
+    from zettel.bibliography import DOCUMENT_TYPES
+
+    text = str(raw or "").strip() or default
+    if not text:
+        return ""
+    if text == "quadrinho":
+        raise ToolFailure(
+            "Quadrinho é um gênero, não um tipo. Use o gênero Quadrinho e o tipo livro."
+        )
+    if text not in DOCUMENT_TYPES:
+        raise ToolFailure("Tipo de documento desconhecido.")
+    return text
+
+
+def _accessed(raw: str) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    from zettel.library.book_file import as_date
+
+    if as_date(text) == text:
+        return text
+    parts = text.replace(".", "/").split("/")
+    if len(parts) == 3 and all(part.isdecimal() for part in parts) and len(parts[2]) == 4:
+        day, month = int(parts[0]), int(parts[1])
+        if 1 <= day <= 31 and 1 <= month <= 12:
+            return text
+    raise ToolFailure("Data de acesso inválida.")
+
+
+def _reading_end_text(raw: str) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    from zettel.library.book_file import as_date
+
+    if as_date(text) != text:
+        raise ToolFailure(f"Data inválida: {text!r} (use AAAA-MM-DD).")
+    return text
+
+
+def _guard_source_fields(fields: dict[str, Any], *, updating: bool) -> str:
+    dtype = _document_type(
+        str(fields.get("document_type") or ""),
+        default="" if updating else "livro",
+    )
+    if fields.get("accessed_at"):
+        _accessed(str(fields["accessed_at"]))
+    if fields.get("reading_end"):
+        _reading_end_text(str(fields["reading_end"]))
+    year = str(fields.get("year") or "").strip()
+    if year and not (year.isdecimal() and len(year) == 4):
+        raise ToolFailure("Ano inválido.")
+    return dtype
+
+
+def _reader_overlay(fields: dict[str, Any]) -> dict[str, Any]:
+    names = _names(fields.get("authors") or "")
+    return {
+        "title": fields.get("title") or "",
+        "authors": "\n".join(names) if fields.get("authors") else "",
+        "format": fields.get("format") or "",
+        "status": fields.get("status") or "",
+        "genres": _items(fields.get("genres") or "") if fields.get("genres") else "",
+        "subjects": _items(fields.get("subjects") or "") if fields.get("subjects") else "",
+        "nature": fields.get("nature") or "",
+        "reading_mode": fields.get("reading_mode") or "",
+        "original_title": fields.get("original_title") or "",
+        "series": fields.get("series") or "",
+        "country": fields.get("country") or "",
+        "original_language": fields.get("original_language") or "",
+        "isbn": fields.get("isbn") or "",
+        "series_number": fields.get("series_number") or "",
+        "original_publication_year": fields.get("original_publication_year") or "",
+        "pages": fields.get("pages") or "",
+    }
+
+
+def _write_biblio(book: Any, fields: dict[str, Any], *, document_type: str) -> None:
+    from zettel.library.sources import update_source
+
+    updates: dict[str, Any] = {}
+    for key in _TOOL_BIBLIO:
+        raw = fields.get(key)
+        if raw in ("", None):
+            continue
+        updates[key] = (
+            _accessed(str(raw)) if key == "accessed_at" else " ".join(str(raw).split())[:300]
+        )
+    for key in ("chapter_authors", "book_editors"):
+        if fields.get(key):
+            names = _names(str(fields[key]))
+            if names:
+                updates[key] = names
+    year = str(fields.get("year") or "").strip()
+    if year:
+        updates["year"] = int(year)
+    if document_type:
+        updates["document_type"] = document_type
+    if updates:
+        update_source(None, None, book, updates)
+
+
+def _finish_header(cfg, book, fields: dict[str, Any]) -> None:
+    from zettel.library.editing import apply_reading_end
+    from zettel.library.source_body import refresh_source_header
+
+    end = _reading_end_text(str(fields.get("reading_end") or ""))
+    if end:
+        apply_reading_end(book, end)
+    refresh_source_header(book, vault_timezone=cfg.vault_timezone)
+
+
+def shelf_preview(cfg: Any, name: str, args: dict[str, Any]) -> list[str]:
+    """A lista ``faltando`` do cartão, antes de gravar."""
+    from zettel.library.book_file import BookNotFound, load_book
+    from zettel.library.editing import stored_pages
+    from zettel.library.source_body import shelf_gaps
+
+    meta: dict[str, Any] = {}
+    if name == "atualizar_fonte" and args.get("source_id"):
+        try:
+            meta = dict(load_book(cfg, str(args["source_id"])).meta)
+        except BookNotFound:
+            meta = {}
+    else:
+        meta = {
+            "document_type": "livro",
+            "format": "fisico",
+            "status": cfg.library.initial_status,
+        }
+    if args.get("title"):
+        meta["title"] = args["title"]
+    if args.get("authors"):
+        meta["author"] = _names(str(args["authors"]))
+    if args.get("document_type"):
+        meta["document_type"] = args["document_type"]
+    if args.get("status"):
+        meta["status"] = args["status"]
+    if args.get("pages"):
+        meta["pages"] = stored_pages(args["pages"])
+    for key in (
+        "publisher",
+        "place",
+        "subtitle",
+        "country",
+        "institution",
+        "degree",
+        "edition",
+        "translator",
+        "isbn",
+        "series",
+        "original_title",
+        "original_language",
+        "journal",
+    ):
+        if args.get(key):
+            meta[key] = args[key]
+    for key in ("year", "original_publication_year", "series_number"):
+        raw = str(args.get(key) or "").strip()
+        if raw.isdecimal():
+            meta[key] = int(raw)
+    if args.get("reading_end"):
+        meta["status"] = "lido"
+        meta["readings"] = [{"start": None, "end": str(args["reading_end"])}]
+    return shelf_gaps(meta)
+
+
 def _cadastrar(cfg, **fields) -> tuple[str, dict[str, Any]]:
     _write_on(cfg)
     cover = _cover(fields.get("cover_ref") or "")
@@ -447,7 +700,10 @@ def _cadastrar(cfg, **fields) -> tuple[str, dict[str, Any]]:
         return _cadastrar_locked(cfg, cover, **fields)
 
     book = run_locked(cfg, "cadastrar_fonte", work)
-    return _saved("Fonte cadastrada.", book)
+    note = ""
+    if book.meta.get("document_type") == "capitulo_livro":
+        note = "A estante não lista capítulo de livro."
+    return _saved("Fonte cadastrada.", book, note=note)
 
 
 def _cover(cover_ref: str) -> tuple[bytes, str] | None:
@@ -470,11 +726,11 @@ def _cadastrar_locked(cfg, cover: tuple[bytes, str] | None, **fields) -> Any:
     from zettel.library.covers import store_cover
     from zettel.library.editing import BookEditError, apply_metadata, set_cover, set_texts
     from zettel.library.schema import schema_for
-    from zettel.library.sources import update_source
 
     title = " ".join(str(fields.get("title") or "").split())[:300]
     if not title:
         raise ToolFailure("O livro precisa de um título.")
+    document_type = _guard_source_fields(fields, updating=False)
     db = _open(cfg)
     book = None
     try:
@@ -483,41 +739,26 @@ def _cadastrar_locked(cfg, cover: tuple[bytes, str] | None, **fields) -> Any:
                 cfg,
                 {
                     "title": title,
-                    "citekey_seed_authors": _items(fields.get("authors") or ""),
+                    "citekey_seed_authors": _names(fields.get("authors") or ""),
                     "format": fields.get("format") or "fisico",
                     "status": fields.get("status") or cfg.library.initial_status,
-                    "document_type": fields.get("document_type") or "livro",
+                    "document_type": document_type,
                     "isbn": fields.get("isbn") or None,
                     "year": fields.get("year") or None,
                 },
                 db=db,
             )
             schema = schema_for(cfg)
-            apply_metadata(
-                book,
-                _form(
-                    book,
-                    title=title,
-                    authors="\n".join(_items(fields.get("authors") or "")),
-                    format=fields.get("format") or "",
-                    status=fields.get("status") or "",
-                    genres=_items(fields.get("genres") or ""),
-                    subjects=_items(fields.get("subjects") or ""),
-                    nature=fields.get("nature") or "",
-                    reading_mode=fields.get("reading_mode") or "",
-                ),
-                schema,
-            )
+            apply_metadata(book, _form(book, **_reader_overlay(fields)), schema)
             set_texts(
                 book,
                 _clip(fields.get("summary") or ""),
                 _clip(fields.get("impressions") or ""),
             )
-            updates = _edition(fields)
-            if any(updates.values()):
-                update_source(cfg, db, book, updates)
+            _write_biblio(book, fields, document_type=document_type)
             if cover is not None:
                 set_cover(book, store_cover(cfg.vault_path, *cover))
+            _finish_header(cfg, book, fields)
             book = _save(cfg, book, lambda current: None)
             return _finish(cfg, db, book)
         except ToolFailure:
@@ -532,20 +773,6 @@ def _cadastrar_locked(cfg, cover: tuple[bytes, str] | None, **fields) -> Any:
         db.close()
 
 
-def _edition(fields: dict[str, Any]) -> dict[str, Any]:
-    from zettel.library.editing import BookEditError
-
-    year = str(fields.get("year") or "").strip()
-    if year and not (year.isdecimal() and len(year) == 4):
-        raise BookEditError("Ano inválido.")
-    return {
-        "year": int(year) if year else None,
-        "isbn": " ".join(str(fields.get("isbn") or "").split())[:40],
-        "publisher": " ".join(str(fields.get("publisher") or "").split())[:300],
-        "place": " ".join(str(fields.get("place") or "").split())[:300],
-    }
-
-
 def _atualizar(cfg, **fields) -> tuple[str, dict[str, Any]]:
     _write_on(cfg)
     source_id = _require(fields.get("source_id") or "", "source_id")
@@ -555,7 +782,10 @@ def _atualizar(cfg, **fields) -> tuple[str, dict[str, Any]]:
         return _atualizar_locked(cfg, source_id, version, fields)
 
     book = run_locked(cfg, "atualizar_fonte", work)
-    return _saved("Fonte atualizada.", book)
+    note = ""
+    if book.meta.get("document_type") == "capitulo_livro":
+        note = "A estante não lista capítulo de livro."
+    return _saved("Fonte atualizada.", book, note=note)
 
 
 def _atualizar_locked(cfg, source_id: str, version: str, fields: dict[str, Any]):
@@ -569,30 +799,17 @@ def _atualizar_locked(cfg, source_id: str, version: str, fields: dict[str, Any])
         raise ToolFailure("Fonte não encontrada.") from exc
     if book.version != version:
         raise ToolFailure("A ficha mudou. Releia com obter_fonte.")
+    document_type = _guard_source_fields(fields, updating=True)
     try:
-        apply_metadata(
-            book,
-            _form(
-                book,
-                title=fields.get("title") or "",
-                authors="\n".join(_items(fields.get("authors") or ""))
-                if fields.get("authors")
-                else "",
-                format=fields.get("format") or "",
-                status=fields.get("status") or "",
-                genres=_items(fields.get("genres") or "") if fields.get("genres") else "",
-                subjects=_items(fields.get("subjects") or "") if fields.get("subjects") else "",
-                nature=fields.get("nature") or "",
-                reading_mode=fields.get("reading_mode") or "",
-            ),
-            schema_for(cfg),
-        )
+        apply_metadata(book, _form(book, **_reader_overlay(fields)), schema_for(cfg))
         if fields.get("summary") or fields.get("impressions"):
             from zettel.library.book_file import section_text
 
             summary = fields.get("summary") or section_text(book.body, "Resumo")
             impressions = fields.get("impressions") or section_text(book.body, "Impressões")
             set_texts(book, _clip(summary), _clip(impressions))
+        _write_biblio(book, fields, document_type=document_type)
+        _finish_header(cfg, book, fields)
         book = _save(cfg, book, lambda current: None)
     except BookEditError as exc:
         raise ToolFailure(_public(exc)) from exc
@@ -901,8 +1118,20 @@ def _sugerir(cfg, note_id: str):
     return (f"{count} sugestões gravadas.", {"note_id": note_id, "suggestions": count})
 
 
-def _saved(label: str, book) -> tuple[str, dict[str, Any]]:
+def _saved(label: str, book, *, note: str = "") -> tuple[str, dict[str, Any]]:
+    from zettel.library.source_body import shelf_gaps
+
+    gaps = shelf_gaps(book.meta)
+    listed = ", ".join(gaps) if gaps else "nada"
+    text = f"{label} `{book.source_id}` versão {book.version}. Faltando: {listed}."
+    if note:
+        text += " " + note
     return (
-        f"{label} `{book.source_id}` versão {book.version}.",
-        {"source_id": book.source_id, "version": book.version, "path_name": book.path.name},
+        text,
+        {
+            "source_id": book.source_id,
+            "version": book.version,
+            "path_name": book.path.name,
+            "faltando": gaps,
+        },
     )

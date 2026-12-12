@@ -857,6 +857,40 @@ def test_source_page_shows_the_book_code_and_the_src_keeps_a_copy(web_client):
     assert src_code() == "0001 - D"
 
 
+def test_saving_the_publisher_rewrites_the_abnt_header_and_keeps_the_summary(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, authors="J. R. R. Tolkien", year="2001")
+    book = bf.load_book(_cfg(client), book_id)
+    assert "## Resumo" in book.body
+    assert _edit(client, csrf, book_id, "bibliography", publisher="Harper").status_code == 303
+    saved = bf.load_book(_cfg(client), book_id)
+    assert "## Resumo" in saved.body
+    assert "Harper" in (saved.meta.get("abnt_reference") or "")
+    assert "**Autores**" in saved.body
+    assert saved.meta["citekey"]
+    assert saved.authors == ["J. R. R. Tolkien"]
+
+
+def test_blank_leitura_fields_keep_the_card_and_favorite_can_be_turned_off(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, pages="320", authors="Frank Herbert")
+    assert _edit(client, csrf, book_id, "metadata", favorite="1").status_code == 303
+    page = client.get(f"/books/{book_id}").text
+    assert page.index('name="favorite" value="0"') < page.index('name="favorite" value="1"')
+    assert (
+        _edit(client, csrf, book_id, "metadata", title="", pages="", authors="").status_code == 303
+    )
+    kept = bf.load_book(_cfg(client), book_id)
+    assert kept.title == "O Hobbit"
+    assert kept.meta["pages"] == 320
+    assert kept.authors == ["Frank Herbert"]
+    assert kept.meta["favorite"] is True
+    assert _edit(client, csrf, book_id, "metadata", favorite="0").status_code == 303
+    assert bf.load_book(_cfg(client), book_id).meta["favorite"] is False
+
+
 def test_a_doi_fills_the_form_from_crossref_without_writing(web_client, monkeypatch):
     client, tmp = web_client
     login(client)
