@@ -2,20 +2,21 @@
 
 [← Voltar ao README](../README.md)
 
-O formato exato de cada tipo de nota escrita no vault: nota bibliográfica (SRC), índice de literatura, nota de literatura granular (LIT) e nota permanente (ZTL).
+O formato exato de cada tipo de nota escrita no vault: nota da fonte (SRC, também a ficha da estante), índice de literatura, nota de literatura granular (LIT) e nota permanente (ZTL).
 
 Convenção de nomes: `PREFIXO - IDENTIFICADOR - slug.md`. SRC e índice LIT usam `AuthorYear`; a LIT granular é `LIT - AuthorYear - pNNN - topico-NNNN.md`; ZTL e MOC usam ULID. O `@` só existe em `source_id` e na CLI — nunca em caminhos.
 
 ---
 
-## Nota Bibliográfica (SRC)
+## Nota da fonte (SRC)
 
-Fica em `10_Sources/`. Campos tipados conforme o `document_type` (cidade, editora, edição, URL, instituição, etc.) aparecem separados no frontmatter; `abnt_reference` agrupa a citação no padrão ABNT para copiar facilmente.
+Fica em `10_Sources/`. É a nota bibliográfica e a ficha da estante no mesmo arquivo ([ADR-070](adrs/generated/WEB/ADR-070-shelf-is-the-source-note.md)). O frontmatter junta três papéis: a identidade indexada (`title`, `author`, `year`, `document_type`, `doi`, `isbn`, `citekey`), a bibliografia da edição (editora, local, edição, o intervalo `pages` quando o tipo pede, e `abnt_reference`) e a leitura (código, status, gêneros, `page_count`, avaliações). Checksum, paginação e custo são cópia do pipeline para o Obsidian. O POST da Estante e `atualizar_fonte` regravam o cabeçalho e a ABNT por `refresh_source_header` e deixam resumo e impressões no lugar. `atualizar_fonte` grava os três papéis; argumento vazio mantém o valor.
 
 ```markdown
 ---
 type: source
 source_id: "@Kahneman2011ThinkingFast"
+citekey: Kahneman2011ThinkingFast
 document_type: livro
 title: "Thinking, Fast and Slow"
 author: ["Daniel Kahneman"]
@@ -23,10 +24,25 @@ year: 2011
 place: "New York"
 publisher: "Farrar, Straus and Giroux"
 edition: "1. ed."
+isbn: "9780374275631"
 abnt_reference: "KAHNEMAN, Daniel. Thinking, Fast and Slow. 1. ed. New York: Farrar, Straus and Giroux, 2011."
+code_number: 1
+code: 0001 - F
+page_count: 499
+country: "Estados Unidos"
+original_language: en
+genres: [Psicologia]
+nature: null
+reading_mode: null
+format: fisico
+status: lido
+readings:
+- {start: '2024-01-02', end: '2024-02-10'}
+favorite: false
 origin_type: pdf
 origin: pipeline
 checksum: "a1b2c3..."
+total_pages_file: 512
 cost_usd_total: 0.012345
 cost_usd_llm: 0.001234
 cost_usd_embedding: 0.011111
@@ -48,9 +64,24 @@ KAHNEMAN, Daniel. Thinking, Fast and Slow. 1. ed. New York: Farrar, Straus and G
 
 ## Indice de Literatura
 [[LIT - Kahneman2011 - thinking-fast-and-slow]]
+
+## Resumo
+
+## Impressões
+
+## Notas de leitura
+
+<!-- zettel:auto-book-notes:start -->
+**Notas de literatura**
+- [[Kahneman2011ThinkingFast/LIT - Kahneman2011 - p020 - sistema-1-0001|p. 20 — Sistema 1]]
+<!-- zettel:auto-book-notes:end -->
 ```
 
-Os campos `cost_usd_*` / `tokens_*` são espelhados do SQLite por `sync_source_costs_to_vault` — veja [arquitetura.md](arquitetura.md#custos-de-llm-e-embeddings).
+`page_count` é a contagem da estante. `pages` só aparece quando o tipo pede um intervalo bibliográfico (`45-67`, ou `320` vindo do harvest e de `new-note --pages`). Os campos `cost_usd_*` / `tokens_*` são espelhados do SQLite por `sync_source_costs_to_vault` — veja [arquitetura.md](arquitetura.md#custos-de-llm-e-embeddings).
+
+- **O código** junta o número sequencial universal (`code_number`, nunca reaproveitado) à letra do formato. Mudar o formato troca só a letra.
+- **A nota** segue o perfil de [`config/library.yaml`](../config/library.yaml) e soma no denominador só os critérios avaliados.
+- **Uma ZTL de leitura reflexiva** ([ADR-069](adrs/generated/EXTRACT/ADR-069-reflective-prompts-by-reading-mode.md)) ganha no frontmatter `reading_mode: reflexao`, `reflection_kind` (`metafora`, `pensamento`, `analogia`, `questao_filosofica`, `personagem`, `cena`) e `characters`, copiados do candidato.
 
 ### Tipos documentais e campos obrigatórios
 
@@ -233,61 +264,6 @@ Leitura dos campos:
 - `origin: pipeline | manual` distingue o que foi gerado do que foi escrito à mão.
 - `## Conexões` é escrito pelo LLM com o **tipo da relação** (`supports`, `contradicts`, `extends`, `depends_on`, `exemplifies`, `related`) mais o `corroborates` que o **código** injeta quando outra fonte sustenta a mesma ideia (ver [pipeline.md](pipeline.md#fase-3--connect)); esse tipo não é oferecido ao LLM, e um `corroborates` que ele emita mesmo assim é rebaixado para `supports`; esses tipos alimentam o grafo usado pela [expansão por grafo](recuperacao.md) e pelos [MOCs hub](pipeline.md#fase-4b--garden-hub-porta-de-entrada-tematica). Analogias distantes **não** entram aqui: vão para o bloco `auto-connections` até o autor endossá-las na prosa. Uma nota criada sem conexões que ganha uma aresta depois (aresta aceita na revisão, `corroborates`, `reconnect`) recebe `## Conexões` antes de `## Fonte`, e uma figura anexada depois entra antes de `## Conexões`.
 - Os blocos `auto-*` são gerenciados: qualquer coisa fora deles é preservada em atualizações. Veja [arquitetura.md](arquitetura.md#blocos-gerenciados).
-
----
-
-## Ficha da Estante (SRC)
-
-A ficha de leitura é a nota da fonte em `10_Sources/`, escrita pela web, pelo harvest ou à mão no Obsidian ([ADR-070](adrs/generated/WEB/ADR-070-shelf-is-the-source-note.md)). `type: source` sobrevive ao `init --reset`.
-
-```markdown
----
-type: source
-source_id: '@Dickens1859Conto'
-citekey: Dickens1859Conto
-code_number: 1
-code: 0001 - F
-title: Um Conto de Duas Cidades
-original_title: A Tale of Two Cities
-author: [Charles Dickens]
-isbn: '9788574481234'
-pages: 480
-country: Inglaterra
-original_language: en
-original_publication_year: 1859
-genres: [Clássico, Ficção Histórica, Drama, Tragédia]
-nature: null            # vazio: vem dos gêneros (ficcao)
-reading_mode: null      # vazio: reflexao para ficção e gêneros reflexivos
-format: fisico          # fisico | digital | audiolivro
-status: lido            # quero_ler | lendo | lido | abandonado | relendo
-readings:
-- {start: '2020-12-01', end: '2021-01-01'}
-cover: 90_Assets/img-3f2a9c0d1e2b4a5f.jpg
-ratings: {edition: 4, translation_lettering: 4, plot: 5, characters: 5}
-rating_profile: null    # vazio: o primeiro perfil de config/library.yaml que casa
-score: 4.72             # calculado; o espelho recalcula de qualquer modo
-favorite: false
-origin: manual
----
-
-# Um Conto de Duas Cidades
-
-## Resumo
-
-## Impressões
-
-## Notas de leitura
-
-<!-- zettel:auto-book-notes:start -->
-**Notas de literatura**
-- [[Dickens1859Conto/LIT - Dickens1859 - p078 - sacrificio-0001|p. 78 - Sacrifício]]
-<!-- zettel:auto-book-notes:end -->
-```
-
-- **O código** junta o número sequencial universal (`code_number`, nunca reaproveitado) à letra do formato. Mudar o formato troca só a letra.
-- **A bibliografia** (editora, edição, tradutor) fica no mesmo SRC, junto com os campos de leitura.
-- **A nota** segue o perfil de [`config/library.yaml`](../config/library.yaml) e soma no denominador só os critérios avaliados.
-- **Uma ZTL de leitura reflexiva** ([ADR-069](adrs/generated/EXTRACT/ADR-069-reflective-prompts-by-reading-mode.md)) ganha no frontmatter `reading_mode: reflexao`, `reflection_kind` (`metafora`, `pensamento`, `analogia`, `questao_filosofica`, `personagem`, `cena`) e `characters`, copiados do candidato.
 
 ---
 
