@@ -122,3 +122,7 @@ Restore decrypts into that temporary zip, reads the central directory and `manif
 ## Addendum (2026-12-08): the replica installs the hub in one command (#500)
 
 **Status:** Accepted amendment. `GET /sync/bootstrap` on the hub, with `ZETTEL_SYNC_TOKEN`, returns one zip: a consistent `state.db` (its current `sync_epoch` unchanged), the `chroma/` directory as stored, and the vault folders. `zettel db-sync --from-hub` on the replica checks the SHA-256 and the embedding identity, then replaces those files. It does not rotate the epoch and does not rebuild Chroma. Exit 0 only when the installed epoch matches the hub and the replica's doctor rows pass. Litestream is not part of this path.
+
+## Addendum (2026-12-11): restore upload progress is client-side (issue #468)
+
+**Status:** Accepted amendment. The restore form on `/backup` shows upload progress in the browser. It sends the same multipart `POST /backup/restaurar` with `Content-Length` through `XMLHttpRequest`. The route, the 10 GiB cap, the passphrase file and `payload_json` stay as they are. When the upload finishes, the page says the server is still processing until the response redirects to the job. Without JavaScript the form posts as before. A short proxy read timeout can still drop a large upload.
