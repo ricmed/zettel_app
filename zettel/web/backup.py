@@ -81,7 +81,14 @@ def _receive_archive(upload: UploadFile, vault: Path) -> Path:
 def backup_page(request: Request):
     if not authenticated(request):
         return redirect_login()
-    return render(request, "backup.html", page="backup")
+    from zettel.backup.archive import MAX_UNCOMPRESSED_BYTES
+
+    return render(
+        request,
+        "backup.html",
+        page="backup",
+        max_upload_bytes=MAX_UNCOMPRESSED_BYTES,
+    )
 
 
 @router.post("/backup")

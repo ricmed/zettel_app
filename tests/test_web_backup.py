@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+from zettel.backup.archive import MAX_UNCOMPRESSED_BYTES
 from zettel.backup.crypto import MAGIC
 from zettel.state import StateDB
 from zettel.web.backup import spool_upload
@@ -97,6 +98,23 @@ def test_backup_page_requires_login_csrf_and_a_passphrase(tmp_path, monkeypatch)
         assert 'class="backup-columns"' in page.text
         assert 'class="backup-actions"' in page.text
         assert 'class="backup-pair"' in page.text
+        assert 'action="/backup/restaurar"' in page.text
+        assert 'enctype="multipart/form-data"' in page.text
+        assert 'name="arquivo"' in page.text
+        assert 'name="passphrase"' in page.text
+        assert 'name="confirmar"' in page.text
+        assert 'name="csrf"' in page.text
+        assert 'src="/static/backup-upload.js"' in page.text
+        assert "<progress" in page.text
+        assert f'data-max-bytes="{MAX_UNCOMPRESSED_BYTES}"' in page.text
+        script = client.get("/static/backup-upload.js")
+        assert script.status_code == 200
+        assert "XMLHttpRequest" in script.text
+        assert "upload.onprogress" in script.text
+        assert "FormData" in script.text
+        assert "beforeunload" in script.text
+        assert "passphrase" not in script.text
+        assert "URLSearchParams" not in script.text
         assert 'maxlength="25"' not in page.text
         assert "entrar de novo" in page.text
         assert 'href="/backup"' in client.get("/").text
