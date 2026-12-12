@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -562,7 +563,7 @@ def test_lookup_failure_is_explained_and_manual_form_stays_available(web_client,
 def test_complete_by_isbn_fills_only_the_empty_fields(web_client, monkeypatch):
     client, _ = web_client
     csrf = login(client)
-    book_id = _create(client, csrf, isbn="9788533302273", pages="300")
+    book_id = _create(client, csrf, isbn="9788533302273", page_count="300")
     _fake_lookup(
         monkeypatch,
         {
@@ -580,13 +581,30 @@ def test_complete_by_isbn_fills_only_the_empty_fields(web_client, monkeypatch):
     assert (book.meta["country"], book.meta["original_language"]) == ("Reino Unido", "en")
     assert book.meta["original_publication_year"] == 1937
     assert book.meta["original_title"] == "The Hobbit"
-    assert book.meta["pages"] == 300  # o que o usuário escreveu fica
+    assert book.meta["page_count"] == 300  # o que o usuário escreveu fica
     assert book.meta["cover"].endswith(".jpg")
     db = client.app.state.service.db()
     try:
         assert '"place": "São Paulo"' in db.get_source(book.source_id)["bibliography_json"]
+        assert "pages" not in json.loads(db.get_source(book.source_id)["bibliography_json"])
     finally:
         db.close()
+
+
+def test_complete_writes_a_crossref_interval_and_not_the_count(web_client, monkeypatch):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, doi="10.1000/xyz", document_type="tese")
+    payload = (
+        b'{"message": {"DOI": "10.1000/xyz", "type": "dissertation", "page": "45-67", '
+        b'"title": ["Uma tese"], "author": [{"family": "Silva"}]}}'
+    )
+    _fake_lookup(monkeypatch, {"https://api.crossref.org/": ("application/json", payload)})
+    assert _edit(client, csrf, book_id, "complete").status_code == 303
+    book = bf.load_book(_cfg(client), book_id)
+    assert book.meta["pages"] == "45-67"
+    assert book.meta.get("page_count") in (None, "")
+    assert "45-67 p." in book.body
 
 
 def test_book_head_actions_keep_status_beside_its_button(web_client):
@@ -949,16 +967,17 @@ def test_open_card_edits_reference_fields_and_a_blank_post_keeps_them(web_client
 def test_blank_leitura_fields_keep_the_card_and_favorite_can_be_turned_off(web_client):
     client, _ = web_client
     csrf = login(client)
-    book_id = _create(client, csrf, pages="320", authors="Frank Herbert")
+    book_id = _create(client, csrf, page_count="320", authors="Frank Herbert")
     assert _edit(client, csrf, book_id, "metadata", favorite="1").status_code == 303
     page = client.get(f"/books/{book_id}").text
     assert page.index('name="favorite" value="0"') < page.index('name="favorite" value="1"')
     assert (
-        _edit(client, csrf, book_id, "metadata", title="", pages="", authors="").status_code == 303
+        _edit(client, csrf, book_id, "metadata", title="", page_count="", authors="").status_code
+        == 303
     )
     kept = bf.load_book(_cfg(client), book_id)
     assert kept.title == "O Hobbit"
-    assert kept.meta["pages"] == 320
+    assert kept.meta["page_count"] == 320
     assert kept.authors == ["Frank Herbert"]
     assert kept.meta["favorite"] is True
     assert _edit(client, csrf, book_id, "metadata", favorite="0").status_code == 303

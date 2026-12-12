@@ -60,7 +60,7 @@ def shelf_fields(
     """Colunas de leitor desta ficha, mais o carimbo do arquivo."""
     meta = book.meta
     rating = rate(schema, meta)
-    pages = as_int(meta.get("pages"))
+    page_count = as_int(meta.get("page_count"))
     return {
         "code_number": code_number_of(meta),
         "code": book.code or None,
@@ -80,7 +80,7 @@ def shelf_fields(
         "original_title": str(meta.get("original_title") or "").strip() or None,
         "series": str(meta.get("series") or "").strip() or None,
         "series_number": as_int(meta.get("series_number")),
-        "pages": pages,
+        "page_count": page_count,
         "cover": str(meta.get("cover") or "").strip() or None,
         "ratings_json": json.dumps(ratings_of(meta), ensure_ascii=False),
         "rating_profile": rating.profile.name if rating.profile else None,

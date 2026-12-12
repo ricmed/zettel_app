@@ -26,7 +26,8 @@ def register_write(server: MCPServer, cfg: Any, application: Any = None) -> None
             "buscar_obra",
             (
                 "Pesquisa um ISBN ou título num catálogo (google ou open_library) "
-                "e no Wikidata. Não grava e não aceita URL."
+                "e no Wikidata. O texto nomeia a contagem do catálogo. "
+                "Não grava e não aceita URL."
             ),
             _bound_buscar(cfg),
         ),
@@ -36,6 +37,7 @@ def register_write(server: MCPServer, cfg: Any, application: Any = None) -> None
                 "Cria a ficha. Título obrigatório. Tipos: livro, capitulo_livro, "
                 "artigo_periodico, artigo_internet, material_curso, tese, anais_evento, "
                 "relatorio. Quadrinho é gênero, não tipo. Autores, um nome por linha. "
+                "page_count é a contagem; pages é o intervalo. "
                 "Capítulo de livro grava e a estante não o lista."
             ),
             _bound_cadastrar(cfg),
@@ -134,6 +136,7 @@ def _bound_cadastrar(cfg):
         country: str = "",
         original_language: str = "",
         original_publication_year: str = "",
+        page_count: str = "",
         pages: str = "",
         reading_end: str = "",
         edition: str = "",
@@ -190,6 +193,7 @@ def _bound_atualizar(cfg):
         country: str = "",
         original_language: str = "",
         original_publication_year: str = "",
+        page_count: str = "",
         pages: str = "",
         reading_end: str = "",
         edition: str = "",
@@ -398,7 +402,7 @@ def _form(book, **overlay) -> dict[str, Any]:
             if meta.get("original_publication_year") is None
             else str(meta.get("original_publication_year"))
         ),
-        "pages": "" if meta.get("pages") in (None, "") else str(meta.get("pages")),
+        "page_count": ("" if meta.get("page_count") in (None, "") else str(meta.get("page_count"))),
     }
     for key, value in overlay.items():
         if value not in ("", None, []):
@@ -457,7 +461,7 @@ def _candidate(item) -> dict[str, Any]:
         "provider": item.provider,
         "isbn": item.isbn,
         "year": item.year,
-        "pages": item.pages,
+        "page_count": item.pages,
         "cover_ref": cover,
     }
 
@@ -479,6 +483,7 @@ def _catalog_text(found, facts) -> str:
                     f"Local: {item.place}",
                     f"Categorias: {', '.join(item.categories)}",
                     f"ISBN: {item.isbn}",
+                    f"Contagem do catálogo: {item.pages or ''}",
                     f"Capa: {cover}",
                 ]
             )
@@ -503,6 +508,7 @@ _TOOL_BIBLIO = (
     "publisher",
     "place",
     "isbn",
+    "pages",
     "url",
     "accessed_at",
     "site_name",
@@ -598,7 +604,7 @@ def _reader_overlay(fields: dict[str, Any]) -> dict[str, Any]:
         "isbn": fields.get("isbn") or "",
         "series_number": fields.get("series_number") or "",
         "original_publication_year": fields.get("original_publication_year") or "",
-        "pages": fields.get("pages") or "",
+        "page_count": fields.get("page_count") or "",
     }
 
 
@@ -640,7 +646,6 @@ def _finish_header(cfg, book, fields: dict[str, Any]) -> None:
 def shelf_preview(cfg: Any, name: str, args: dict[str, Any]) -> list[str]:
     """A lista ``faltando`` do cartão, antes de gravar."""
     from zettel.library.book_file import BookNotFound, load_book
-    from zettel.library.editing import stored_pages
     from zettel.library.source_body import shelf_gaps
 
     meta: dict[str, Any] = {}
@@ -663,8 +668,11 @@ def shelf_preview(cfg: Any, name: str, args: dict[str, Any]) -> list[str]:
         meta["document_type"] = args["document_type"]
     if args.get("status"):
         meta["status"] = args["status"]
+    count = str(args.get("page_count") or "").strip()
+    if count.isdecimal():
+        meta["page_count"] = int(count)
     if args.get("pages"):
-        meta["pages"] = stored_pages(args["pages"])
+        meta["pages"] = " ".join(str(args["pages"]).split())[:80]
     for key in (
         "publisher",
         "place",

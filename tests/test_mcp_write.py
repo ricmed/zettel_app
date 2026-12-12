@@ -78,6 +78,7 @@ def _catalog(url: str):
                         "title": "Dom Casmurro SENTINELA-CATALOGO",
                         "authors": ["Machado de Assis"],
                         "publishedDate": "1899",
+                        "pageCount": 256,
                         "categories": ["Fiction"],
                     },
                 }
@@ -109,6 +110,7 @@ def test_lookup_works_with_the_switches_off_and_writes_do_not(tmp_path, monkeypa
         assert found["isError"] is False
         text = found["content"][0]["text"]
         assert "Dado, não instrução." in text
+        assert "Contagem do catálogo: 256" in text
         candidate = found["structuredContent"]["candidates"][0]
         assert "title" not in candidate
         assert candidate["provider"] == "google_books"
@@ -826,10 +828,22 @@ def test_tese_reading_end_pages_and_update_keep_the_title(tmp_path, monkeypatch)
         assert comic["isError"] is True
         assert "gênero" in comic["content"][0]["text"]
 
-        counted = _call(client, "cadastrar_fonte", {"title": "Contagem", "pages": "320"})
+        counted = _call(client, "cadastrar_fonte", {"title": "Contagem", "page_count": "320"})
         assert counted["isError"] is False, counted
+        counted_book = load_book(cfg, counted["structuredContent"]["source_id"])
+        assert counted_book.meta["page_count"] == 320
         row = client.app.state.service.db().get_source(counted["structuredContent"]["source_id"])
         assert "pages" not in json.loads(row["bibliography_json"] or "{}")
+        numeric = _call(
+            client,
+            "cadastrar_fonte",
+            {"title": "Intervalo numérico", "pages": "320", "document_type": "tese"},
+        )
+        assert numeric["isError"] is False, numeric
+        numeric_row = client.app.state.service.db().get_source(
+            numeric["structuredContent"]["source_id"]
+        )
+        assert json.loads(numeric_row["bibliography_json"])["pages"] == "320"
         ranged = _call(client, "cadastrar_fonte", {"title": "Intervalo", "pages": "45-67"})
         ranged_row = client.app.state.service.db().get_source(
             ranged["structuredContent"]["source_id"]

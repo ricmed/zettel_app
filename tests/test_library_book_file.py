@@ -193,3 +193,47 @@ def test_replacing_a_reading_end_refuses_a_date_before_the_start(tmp_path):
     assert book.meta["readings"] == [{"start": "2024-06-01", "end": "2024-06-10"}]
     apply_reading_end(book, "2024-06-20")
     assert book.meta["readings"] == [{"start": "2024-06-01", "end": "2024-06-20"}]
+
+
+def test_rewrite_moves_an_integer_count_and_keeps_interval_strings(tmp_path):
+    from zettel.library.source_body import merge_frontmatter, refresh_source_header
+
+    cfg = library_config(tmp_path)
+    thesis = bf.create_book(cfg, {"title": "Uma tese", "document_type": "tese"})
+    thesis.meta["author"] = ["Autora Silva"]
+    thesis.meta["year"] = 2020
+    thesis.meta["institution"] = "USP"
+    thesis.meta["pages"] = 180
+    refresh_source_header(thesis, vault_timezone=cfg.vault_timezone)
+    assert thesis.meta["page_count"] == 180
+    assert "pages" not in thesis.meta
+    assert "180 p." not in thesis.body
+
+    article = bf.create_book(cfg, {"title": "Um artigo", "document_type": "artigo_periodico"})
+    article.meta["author"] = ["Autora Silva"]
+    article.meta["year"] = 2021
+    article.meta["journal"] = "Nature"
+    article.meta["pages"] = "45-67"
+    refresh_source_header(article, vault_timezone=cfg.vault_timezone)
+    assert article.meta["pages"] == "45-67"
+    assert article.meta.get("page_count") in (None, "")
+    assert "p. 45-67" in article.body
+
+    numbered = bf.create_book(cfg, {"title": "Outra tese", "document_type": "tese"})
+    numbered.meta["author"] = ["Autora Silva"]
+    numbered.meta["year"] = 2022
+    numbered.meta["pages"] = "320"
+    refresh_source_header(numbered, vault_timezone=cfg.vault_timezone)
+    assert numbered.meta["pages"] == "320"
+    assert numbered.meta.get("page_count") in (None, "")
+    assert "320 p." in numbered.body
+
+    marked = bf.create_book(cfg, {"title": "Com sufixo", "document_type": "tese"})
+    marked.meta["pages"] = "320 p."
+    refresh_source_header(marked, vault_timezone=cfg.vault_timezone)
+    assert marked.meta["pages"] == "320 p."
+    assert marked.meta.get("page_count") in (None, "")
+
+    kept = merge_frontmatter({"pages": 320, "title": "T"}, {"pages": "12-20", "title": "T"})
+    assert kept["page_count"] == 320
+    assert kept["pages"] == "12-20"

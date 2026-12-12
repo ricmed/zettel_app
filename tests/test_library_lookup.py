@@ -191,19 +191,19 @@ def test_cover_ref_urls_are_built_here():
 
 
 def test_fill_missing_never_replaces_what_the_user_wrote(tmp_path):
-    meta = {"title": "O Hobbit", "authors": [], "pages": 300}
+    meta = {"title": "O Hobbit", "authors": [], "page_count": 300}
     book = Book(source_id="@b", path=tmp_path / "x.md", meta=meta, body="", version="v")
     changed = fill_missing(
         book,
         {
             "authors": ["J. R. R. Tolkien"],
-            "pages": 297,
+            "page_count": 297,
             "original_publication_year": "1937",
             "isbn": ISBN,
         },
     )
     assert sorted(changed) == ["authors", "isbn", "original_publication_year"]
-    assert book.meta["pages"] == 300
+    assert book.meta["page_count"] == 300
     assert book.meta["original_publication_year"] == 1937
     assert fill_missing(book, {"authors": ["Outro"], "isbn": "x"}) == []
 

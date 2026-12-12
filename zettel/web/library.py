@@ -72,6 +72,7 @@ PREFILL_KEYS = (
     "original_title",
     "isbn",
     "pages",
+    "page_count",
     "original_publication_year",
     "publisher",
     "place",
@@ -560,6 +561,9 @@ def book_create(request: Request, form: FormData = Depends(read_form)):
         except BookEditError as exc:
             book.path.unlink(missing_ok=True)
             return error_page(request, 400, str(exc))
+        interval = " ".join(str(values.get("pages") or "").split())[:80]
+        if interval:
+            book.meta["pages"] = interval
         if any(source_updates.values()):
             update_source(cfg, db, book, source_updates)
         if cover:
@@ -800,7 +804,8 @@ def _book_page(
 COMPLETED_LABELS = {
     "authors": "autores",
     "isbn": "ISBN",
-    "pages": "páginas",
+    "pages": "intervalo de páginas",
+    "page_count": "páginas",
     "cover": "capa",
     "country": "país do autor",
     "original_language": "idioma original",
@@ -943,7 +948,7 @@ def _leitura_form(book: Any, values: dict[str, Any]) -> dict[str, Any]:
             if meta.get("original_publication_year") is None
             else str(meta.get("original_publication_year"))
         ),
-        "pages": "" if meta.get("pages") in (None, "") else str(meta.get("pages")),
+        "page_count": "" if meta.get("page_count") in (None, "") else str(meta.get("page_count")),
         "code_number": str(meta.get("code_number") or ""),
         "format": book.format or "fisico",
         "status": book.status or "quero_ler",
@@ -958,7 +963,7 @@ def _leitura_form(book: Any, values: dict[str, Any]) -> dict[str, Any]:
     keeps_current_when_blank = {
         "title",
         "authors",
-        "pages",
+        "page_count",
         "code_number",
         "format",
         "status",
@@ -969,7 +974,7 @@ def _leitura_form(book: Any, values: dict[str, Any]) -> dict[str, Any]:
     owned = (
         "title",
         "authors",
-        "pages",
+        "page_count",
         "code_number",
         "format",
         "status",
@@ -1164,8 +1169,6 @@ def _complete_change(cfg: Any, book: Any, report: dict[str, Any]):
         fields.pop("original_publication_year", None)  # o ano da obra vem do Wikidata
     if crossref and crossref.authors and not fields.get("authors"):
         fields["authors"] = crossref.authors
-    if crossref and crossref.pages and not fields.get("pages"):
-        fields["pages"] = crossref.pages
     if work:
         fields.update(work.book_fields())
     cover = _search_cover(cfg, found.cover_ref) if found else None
@@ -1186,11 +1189,12 @@ def _complete_change(cfg: Any, book: Any, report: dict[str, Any]):
         if crossref.document_type and not str(book.meta.get("document_type") or "").strip():
             source["document_type"] = crossref.document_type
     if source.get("pages"):
-        from zettel.library.editing import stored_pages
-
-        source["pages"] = stored_pages(source["pages"])
+        source["pages"] = " ".join(str(source["pages"]).split())[:80]
 
     def change(book, db):
+        from zettel.library.source_body import promote_page_count
+
+        promote_page_count(book.meta)
         filled = fill_missing(book, fields)
         if cover and not book.meta.get("cover"):
             set_cover(book, store_cover(cfg.vault_path, *cover))

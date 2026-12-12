@@ -464,7 +464,7 @@ def _bibliography(meta: dict, authors: list[str]) -> dict[str, Any]:
     for key in _BIBLIO_KEYS:
         if key not in meta or meta[key] in (None, "", []):
             continue
-        # An int is the shelf count. A string, even "320", stays bibliographic.
+        # An int is the old count. The rewrite moves it to page_count. A string stays.
         if key == "pages" and isinstance(meta[key], int) and not isinstance(meta[key], bool):
             continue
         payload[key] = meta[key]

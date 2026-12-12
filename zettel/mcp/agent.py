@@ -43,6 +43,7 @@ _SOURCE_FIELDS = (
     "country",
     "original_language",
     "original_publication_year",
+    "page_count",
     "pages",
     "reading_end",
     "edition",
@@ -155,7 +156,10 @@ TOOL_SPECS = [
     },
     {
         "name": "buscar_obra",
-        "description": "Pesquisa um título ou ISBN num catálogo. Não grava.",
+        "description": (
+            "Pesquisa um título ou ISBN num catálogo. Não grava. "
+            "A resposta nomeia a contagem do catálogo."
+        ),
         "parameters": {
             "type": "object",
             "properties": {
