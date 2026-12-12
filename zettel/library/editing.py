@@ -216,6 +216,19 @@ _WORK_TEXT = (
     "publisher",
     "place",
 )
+# Vazio no POST não apaga o que o SRC já tem: a ficha mostra o valor e,
+# se o campo vier em branco, a chave fica.
+_WORK_KEEP_BLANK = (
+    "doi",
+    "journal",
+    "volume",
+    "issue",
+    "url",
+    "institution",
+    "chapter_title",
+    "book_title",
+)
+_WORK_LINES = ("chapter_authors", "book_editors")
 
 
 def apply_work(book: Book, form: dict[str, Any]) -> None:
@@ -237,6 +250,19 @@ def apply_work(book: Book, form: dict[str, Any]) -> None:
             book.meta[key] = cleaned
         else:
             book.meta.pop(key, None)
+    for key in _WORK_KEEP_BLANK:
+        if key not in form:
+            continue
+        limit = 2000 if key == "url" else 300
+        cleaned = _clean(form.get(key), limit)
+        if cleaned:
+            book.meta[key] = cleaned
+    for key in _WORK_LINES:
+        if key not in form:
+            continue
+        lines = _lines(form.get(key))
+        if lines:
+            book.meta[key] = lines
     if "document_type" in form:
         raw = _clean(form.get("document_type"))
         if raw == "quadrinho":

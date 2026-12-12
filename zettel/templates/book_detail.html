@@ -285,6 +285,30 @@
         </div>
       </fieldset>
       <fieldset class="edition-group">
+        <legend>Referência</legend>
+        <div class="form-row">
+          <label>DOI <input type="text" name="doi" value="{{ m.doi or biblio.get('doi') or '' }}"></label>
+          <label>Periódico <input type="text" name="journal" value="{{ m.journal or biblio.get('journal') or '' }}"></label>
+          <label>Volume <input type="text" name="volume" value="{{ m.volume or biblio.get('volume') or '' }}"></label>
+          <label>Fascículo <input type="text" name="issue" value="{{ m.issue or biblio.get('issue') or '' }}"></label>
+        </div>
+        <div class="form-row">
+          <label>URL <input type="text" name="url" value="{{ m.url or biblio.get('url') or '' }}"></label>
+          <label>Instituição <input type="text" name="institution" value="{{ m.institution or biblio.get('institution') or '' }}"></label>
+        </div>
+      </fieldset>
+      <fieldset class="edition-group">
+        <legend>Capítulo</legend>
+        {% set chapter_authors = m.chapter_authors if m.chapter_authors else biblio.get('chapter_authors') %}
+        {% set book_editors = m.book_editors if m.book_editors else biblio.get('book_editors') %}
+        <label>Autores do capítulo <textarea name="chapter_authors" rows="2">{% if chapter_authors is sequence and chapter_authors is not string %}{{ chapter_authors|join('\n') }}{% else %}{{ chapter_authors or '' }}{% endif %}</textarea></label>
+        <div class="form-row">
+          <label>Título do capítulo <input type="text" name="chapter_title" value="{{ m.chapter_title or biblio.get('chapter_title') or '' }}"></label>
+          <label>Título do livro <input type="text" name="book_title" value="{{ m.book_title or biblio.get('book_title') or '' }}"></label>
+        </div>
+        <label>Organizadores <textarea name="book_editors" rows="2">{% if book_editors is sequence and book_editors is not string %}{{ book_editors|join('\n') }}{% else %}{{ book_editors or '' }}{% endif %}</textarea></label>
+      </fieldset>
+      <fieldset class="edition-group">
         <legend>Publicação</legend>
         <div class="edition-row publish">
           <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher') or m.publisher or '' }}"></label>

@@ -872,6 +872,80 @@ def test_saving_the_publisher_rewrites_the_abnt_header_and_keeps_the_summary(web
     assert saved.authors == ["J. R. R. Tolkien"]
 
 
+def test_open_card_edits_reference_fields_and_a_blank_post_keeps_them(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, title="Capítulo de amostra")
+    page = client.get(f"/books/{book_id}").text
+    for name in (
+        "doi",
+        "journal",
+        "volume",
+        "issue",
+        "url",
+        "institution",
+        "chapter_authors",
+        "chapter_title",
+        "book_title",
+        "book_editors",
+    ):
+        assert f'name="{name}"' in page
+    assert (
+        _edit(
+            client,
+            csrf,
+            book_id,
+            "bibliography",
+            doi="10.1000/xyz",
+            journal="Nature",
+            volume="4",
+            issue="2",
+            url="https://example.test/artigo",
+            institution="USP",
+            chapter_authors="Ada Lovelace\nAlan Turing",
+            chapter_title="O capítulo",
+            book_title="O livro",
+            book_editors="Grace Hopper",
+        ).status_code
+        == 303
+    )
+    saved = bf.load_book(_cfg(client), book_id)
+    assert saved.meta["doi"] == "10.1000/xyz"
+    assert saved.meta["journal"] == "Nature"
+    assert saved.meta["volume"] == "4"
+    assert saved.meta["issue"] == "2"
+    assert saved.meta["url"] == "https://example.test/artigo"
+    assert saved.meta["institution"] == "USP"
+    assert saved.meta["chapter_authors"] == ["Ada Lovelace", "Alan Turing"]
+    assert saved.meta["chapter_title"] == "O capítulo"
+    assert saved.meta["book_title"] == "O livro"
+    assert saved.meta["book_editors"] == ["Grace Hopper"]
+    assert (
+        _edit(
+            client,
+            csrf,
+            book_id,
+            "bibliography",
+            doi="",
+            journal="",
+            volume="",
+            issue="",
+            url="",
+            institution="",
+            chapter_authors="",
+            chapter_title="",
+            book_title="",
+            book_editors="",
+        ).status_code
+        == 303
+    )
+    kept = bf.load_book(_cfg(client), book_id)
+    assert kept.meta["doi"] == "10.1000/xyz"
+    assert kept.meta["journal"] == "Nature"
+    assert kept.meta["chapter_authors"] == ["Ada Lovelace", "Alan Turing"]
+    assert kept.meta["book_editors"] == ["Grace Hopper"]
+
+
 def test_blank_leitura_fields_keep_the_card_and_favorite_can_be_turned_off(web_client):
     client, _ = web_client
     csrf = login(client)
