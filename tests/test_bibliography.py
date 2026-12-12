@@ -392,6 +392,7 @@ def test_build_source_note_includes_abnt_and_fields():
         abnt_reference="MARX, Karl. O Capital. 2. ed. Sao Paulo: Boitempo, 2013.",
     )
     assert meta["document_type"] == "livro"
+    assert meta["citekey"] == "Marx2013Capital"
     assert meta["place"] == "Sao Paulo"
     assert meta["publisher"] == "Boitempo"
     assert "abnt_reference" in meta

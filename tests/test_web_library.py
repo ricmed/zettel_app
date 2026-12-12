@@ -857,6 +857,21 @@ def test_source_page_shows_the_book_code_and_the_src_keeps_a_copy(web_client):
     assert src_code() == "0001 - D"
 
 
+def test_saving_the_publisher_rewrites_the_abnt_header_and_keeps_the_summary(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, authors="J. R. R. Tolkien", year="2001")
+    book = bf.load_book(_cfg(client), book_id)
+    assert "## Resumo" in book.body
+    assert _edit(client, csrf, book_id, "bibliography", publisher="Harper").status_code == 303
+    saved = bf.load_book(_cfg(client), book_id)
+    assert "## Resumo" in saved.body
+    assert "Harper" in (saved.meta.get("abnt_reference") or "")
+    assert "**Autores**" in saved.body
+    assert saved.meta["citekey"]
+    assert saved.authors == ["J. R. R. Tolkien"]
+
+
 def test_a_doi_fills_the_form_from_crossref_without_writing(web_client, monkeypatch):
     client, tmp = web_client
     login(client)

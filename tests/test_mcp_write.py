@@ -741,3 +741,115 @@ def test_atualizar_literatura_guards_chunk_id_fenced_checklist_and_other_managed
         assert mismatch_src["isError"] is True
         assert "source_id" in mismatch_src["content"][0]["text"]
         assert path_c.read_bytes() == before_c
+
+
+def test_cadastrar_fonte_reports_gaps_and_keeps_a_comma_inside_one_author(tmp_path, monkeypatch):
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        created = _call(client, "cadastrar_fonte", {"title": "O Hobbit"})
+        assert created["isError"] is False, created
+        gaps = created["structuredContent"]["faltando"]
+        assert {"autor", "editora", "subtítulo", "país"} <= set(gaps)
+        assert "grau" not in gaps and "periódico" not in gaps
+        source_id = created["structuredContent"]["source_id"]
+        card = _call(client, "obter_fonte", {"source_id": source_id})
+        assert card["structuredContent"]["faltando"] == gaps
+
+        named = _call(
+            client,
+            "cadastrar_fonte",
+            {"title": "O Senhor dos Anéis", "authors": "Tolkien, J. R. R."},
+        )
+        assert named["isError"] is False, named
+        from zettel.library.book_file import load_book
+
+        book = load_book(client.app.state.service.cfg, named["structuredContent"]["source_id"])
+        assert book.authors == ["Tolkien, J. R. R."]
+
+
+def test_tese_reading_end_pages_and_update_keep_the_title(tmp_path, monkeypatch):
+    with _client(tmp_path, monkeypatch, write=True) as client:
+        thesis = _call(
+            client,
+            "cadastrar_fonte",
+            {
+                "title": "Uma tese",
+                "document_type": "tese",
+                "authors": "Ada Lovelace",
+                "year": "2020",
+                "institution": "USP",
+                "degree": "Doutorado",
+            },
+        )
+        assert thesis["isError"] is False, thesis
+        assert "editora" not in thesis["structuredContent"]["faltando"]
+        from zettel.library.book_file import load_book
+
+        cfg = client.app.state.service.cfg
+        book = load_book(cfg, thesis["structuredContent"]["source_id"])
+        assert book.meta["institution"] == "USP"
+        assert book.meta["degree"] == "Doutorado"
+
+        unread = _call(
+            client,
+            "cadastrar_fonte",
+            {"title": "Lido sem data", "status": "lido"},
+        )
+        assert unread["isError"] is False, unread
+        assert "término da leitura" in unread["structuredContent"]["faltando"]
+
+        finished = _call(
+            client,
+            "cadastrar_fonte",
+            {"title": "Lido com data", "reading_end": "2024-05-01"},
+        )
+        assert finished["isError"] is False, finished
+        assert "término da leitura" not in finished["structuredContent"]["faltando"]
+        done = load_book(cfg, finished["structuredContent"]["source_id"])
+        assert done.status == "lido"
+        assert done.meta["readings"] == [{"start": None, "end": "2024-05-01"}]
+        again = _call(
+            client,
+            "atualizar_fonte",
+            {
+                "source_id": done.source_id,
+                "version": finished["structuredContent"]["version"],
+                "reading_end": "2024-06-02",
+            },
+        )
+        assert again["isError"] is False, again
+        replaced = load_book(cfg, done.source_id)
+        assert replaced.meta["readings"] == [{"start": None, "end": "2024-06-02"}]
+
+        comic = _call(
+            client, "cadastrar_fonte", {"title": "Watchmen", "document_type": "quadrinho"}
+        )
+        assert comic["isError"] is True
+        assert "gênero" in comic["content"][0]["text"]
+
+        counted = _call(client, "cadastrar_fonte", {"title": "Contagem", "pages": "320"})
+        assert counted["isError"] is False, counted
+        row = client.app.state.service.db().get_source(counted["structuredContent"]["source_id"])
+        assert "pages" not in json.loads(row["bibliography_json"] or "{}")
+        ranged = _call(client, "cadastrar_fonte", {"title": "Intervalo", "pages": "45-67"})
+        ranged_row = client.app.state.service.db().get_source(
+            ranged["structuredContent"]["source_id"]
+        )
+        assert json.loads(ranged_row["bibliography_json"])["pages"] == "45-67"
+
+        base = _call(client, "cadastrar_fonte", {"title": "Série intacta", "authors": "Autor"})
+        updated = _call(
+            client,
+            "atualizar_fonte",
+            {
+                "source_id": base["structuredContent"]["source_id"],
+                "version": base["structuredContent"]["version"],
+                "series": "Cosmos",
+                "series_number": "2",
+                "title": "",
+            },
+        )
+        assert updated["isError"] is False, updated
+        kept = load_book(cfg, base["structuredContent"]["source_id"])
+        assert kept.title == "Série intacta"
+        assert kept.meta["series"] == "Cosmos"
+        assert kept.meta["series_number"] == 2

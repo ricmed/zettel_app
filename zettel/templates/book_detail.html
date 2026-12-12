@@ -30,7 +30,8 @@
       <div><dt>Natureza</dt><dd>{{ nature_labels.get(row.nature, 'indefinida') }}</dd></div>
       <div><dt>Leitura</dt><dd>{{ mode_labels.get(row.reading_mode, '—') }}{% if not m.reading_mode %} <span class="muted">(automático)</span>{% endif %}</dd></div>
       <div><dt>País do autor</dt><dd>{{ m.country or '—' }}</dd></div>
-      <div><dt>Publicado em</dt><dd>{{ m.original_publication_year or '—' }}{% if m.original_language %} <span class="muted">({{ m.original_language }})</span>{% endif %}</dd></div>
+      <div><dt>Ano da edição</dt><dd>{{ m.year or '—' }}</dd></div>
+      <div><dt>Primeira publicação</dt><dd>{{ m.original_publication_year or '—' }}{% if m.original_language %} <span class="muted">({{ m.original_language }})</span>{% endif %}</dd></div>
       <div><dt>Páginas</dt><dd>{{ m.pages or '—' }}</dd></div>
       <div><dt>Nota</dt><dd><strong>{{ '%.2f'|format(rating.score) if rating.score is not none else '—' }}</strong></dd></div>
       <div><dt>Inclusão</dt><dd>{{ m.created_at | local_dt('date') if m.created_at else '—' }}</dd></div>
@@ -237,7 +238,7 @@
 </section>
 
 <section class="panel" id="bibliografia">
-  <div class="edition-title"><h2>Capa e bibliografia</h2><details class="inline-help"><summary aria-label="Como funciona">?</summary><div><p>Editora, edição e tradutor ficam na nota SRC da fonte, que é o que as citações usam.</p></div></details></div>
+  <div class="edition-title"><h2>Obra e edição</h2><details class="inline-help"><summary aria-label="Como funciona">?</summary><div><p>Editora, edição e tradutor ficam na nota SRC da fonte, que é o que as citações usam. Salvar regrava o cabeçalho e a referência ABNT.</p></div></details></div>
   <div class="edition-panel">
     <div class="edition-cover" id="capa">
       {% if cover_url %}<img src="{{ cover_url }}" alt="Capa de {{ book.title }}">{% else %}<span class="shelf-cover-blank">{{ book.title }}</span>{% endif %}
@@ -257,18 +258,37 @@
     <form method="post" action="/books/{{ book.source_id }}" class="book-form edition-form">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="bibliography">
       <fieldset class="edition-group">
+        <legend>Obra</legend>
+        <div class="form-row">
+          <label>Título <input type="text" name="title" value="{{ book.title }}" required maxlength="300"></label>
+          <label>Subtítulo <input type="text" name="subtitle" value="{{ m.subtitle or '' }}"></label>
+        </div>
+        <label>Autores <textarea name="authors" rows="2">{{ book.authors|join('\n') }}</textarea></label>
+        <div class="form-row">
+          <label>Tipo <select name="document_type">{% for key, label in type_choices %}<option value="{{ key }}" {% if (m.document_type or 'livro') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+          <label>Título original <input type="text" name="original_title" value="{{ m.original_title or '' }}"></label>
+        </div>
+        <div class="form-row">
+          <label>Série <input type="text" name="series" value="{{ m.series or '' }}"></label>
+          <label>Nº na série <input type="number" name="series_number" value="{{ m.series_number or '' }}" min="0"></label>
+          <label>País do autor <input type="text" name="country" value="{{ m.country or '' }}"></label>
+          <label>Idioma original <input type="text" name="original_language" value="{{ m.original_language or '' }}"></label>
+          <label>Ano da 1ª publicação <input type="number" name="original_publication_year" value="{{ m.original_publication_year or '' }}"></label>
+        </div>
+      </fieldset>
+      <fieldset class="edition-group">
         <legend>Edição</legend>
         <div class="edition-row edition">
-          <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition', '') }}"></label>
-          <label>Ano desta edição <input type="number" name="year" value="{{ source.year if source and source.year else '' }}"></label>
-          <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator', '') }}"></label>
+          <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition') or m.edition or '' }}"></label>
+          <label>Ano desta edição <input type="number" name="year" value="{{ m.year or (source.year if source and source.year else '') }}"></label>
+          <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator') or m.translator or '' }}"></label>
         </div>
       </fieldset>
       <fieldset class="edition-group">
         <legend>Publicação</legend>
         <div class="edition-row publish">
-          <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher', '') }}"></label>
-          <label>Local <input type="text" name="place" value="{{ biblio.get('place', '') }}"></label>
+          <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher') or m.publisher or '' }}"></label>
+          <label>Local <input type="text" name="place" value="{{ biblio.get('place') or m.place or '' }}"></label>
           <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
           <button class="button primary" type="submit">Salvar na fonte</button>
         </div>
@@ -293,29 +313,15 @@
 </section>
 
 <section class="panel" id="metadados">
-  <details><summary><h2 class="inline-heading">Editar metadados</h2></summary>
+  <details><summary><h2 class="inline-heading">Leitura</h2></summary>
   <form method="post" action="/books/{{ book.source_id }}" class="book-form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="metadata">
     <div class="form-row">
-      <label>Título <input type="text" name="title" value="{{ book.title }}" required maxlength="300"></label>
-      <label>Título original <input type="text" name="original_title" value="{{ m.original_title or '' }}"></label>
-    </div>
-    <div class="form-row">
       <label>Número do código <input type="number" name="code_number" value="{{ m.code_number or '' }}" min="1"></label>
-      <label>Série <input type="text" name="series" value="{{ m.series or '' }}"></label>
-      <label>Nº na série <input type="number" name="series_number" value="{{ m.series_number or '' }}" min="0"></label>
-    </div>
-    <label>Autores <textarea name="authors" rows="2">{{ book.authors|join('\n') }}</textarea></label>
-    <div class="form-row">
       <label>Formato <select name="format">{% for k, v in format_labels.items() %}<option value="{{ k }}" {% if book.format == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
       <label>Status <select name="status">{% for k, v in status_labels.items() %}<option value="{{ k }}" {% if book.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-      <label>ISBN <input type="text" name="isbn" value="{{ m.isbn or '' }}"></label>
       <label>Páginas <input type="text" name="pages" value="{{ m.pages or '' }}" maxlength="80"></label>
-    </div>
-    <div class="form-row">
-      <label>País do autor <input type="text" name="country" value="{{ m.country or '' }}"></label>
-      <label>Idioma original <input type="text" name="original_language" value="{{ m.original_language or '' }}"></label>
-      <label>Ano da 1ª publicação <input type="number" name="original_publication_year" value="{{ m.original_publication_year or '' }}"></label>
+      <label>Término da leitura <input type="date" name="reading_end" value=""></label>
     </div>
     {{ fields.genre_picks(genre_groups, book.genres) }}
     {{ fields.subject_picks(subject_options, m.subjects or []) }}
@@ -327,7 +333,7 @@
     {% if book.genres and not auto_nature %}<p class="alert error field-help" role="status">Os gêneros marcados misturam ficção e não ficção, então a natureza ficou indefinida e o perfil pode não ser o esperado. Num romance, prefira <b>Ficção Psicológica</b>/<b>Ficção Filosófica</b> a Psicologia/Filosofia, ou escolha a natureza abaixo.</p>{% endif %}
     <p class="muted field-help"><b>Automático</b> decide pelos gêneros marcados acima, conforme <code>config/library.yaml</code>: cada gênero diz se é ficção ou não ficção (Romance é ficção, Técnico não; Clássico não pesa), e a natureza fica indefinida se os gêneros discordarem. O modo de leitura é <b>Reflexão</b> para ficção e para gêneros reflexivos (filosofia, psicologia, biografia…), e <b>Conceito</b> nos demais. Escolha um valor só para fugir dessa regra neste livro.</p>
     <label class="check"><input type="checkbox" name="favorite" value="1" {% if m.favorite %}checked{% endif %}> Favorito</label>
-    <button class="button primary" type="submit">Salvar metadados</button>
+    <button class="button primary" type="submit">Salvar leitura</button>
   </form>
   </details>
 </section>

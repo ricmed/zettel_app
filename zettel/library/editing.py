@@ -180,6 +180,106 @@ def set_cover(book: Book, relpath: str) -> None:
     book.meta["cover"] = relpath
 
 
+def apply_reading_end(book: Book, raw_date: Any) -> None:
+    """Fecha a leitura aberta ou substitui o término já gravado. Marca ``lido``.
+
+    Data vazia não muda a ficha. Uma data inválida recusa. Não abre outra
+    leitura quando a última já tem término: esse caso fica em ``registrar_leitura``.
+    """
+    text = str(raw_date or "").strip()
+    if not text:
+        return
+    end = as_date(text)
+    if end is None or end != text:
+        raise BookEditError(f"Data inválida: {text!r} (use AAAA-MM-DD).")
+    readings = _readings(book)
+    if readings and not readings[-1]["end"]:
+        start = readings[-1]["start"]
+        if start and start > end:
+            raise BookEditError("O término é anterior ao início da leitura.")
+        readings[-1]["end"] = end
+    elif readings:
+        readings[-1]["end"] = end
+    else:
+        readings.append({"start": None, "end": end})
+    book.meta["readings"] = readings
+    book.meta["status"] = "lido"
+
+
+_WORK_TEXT = (
+    "subtitle",
+    "original_title",
+    "series",
+    "country",
+    "original_language",
+    "isbn",
+    "edition",
+    "translator",
+    "publisher",
+    "place",
+)
+
+
+def apply_work(book: Book, form: dict[str, Any]) -> None:
+    """Obra e edição. Chave ausente no formulário fica como está."""
+    from zettel.bibliography import DOCUMENT_TYPES
+
+    if "title" in form:
+        title = _clean(form.get("title"))
+        if not title:
+            raise BookEditError("O livro precisa de um título.")
+        book.meta["title"] = title
+    if "authors" in form:
+        book.meta["author"] = _lines(form.get("authors"))
+    for key in _WORK_TEXT:
+        if key not in form:
+            continue
+        cleaned = _clean(form.get(key))
+        if cleaned:
+            book.meta[key] = cleaned
+        else:
+            book.meta.pop(key, None)
+    if "document_type" in form:
+        raw = _clean(form.get("document_type"))
+        if raw == "quadrinho":
+            raise BookEditError("Quadrinho é um gênero. Use o tipo livro.")
+        if raw and raw not in DOCUMENT_TYPES:
+            raise BookEditError("Tipo de documento desconhecido.")
+        if raw:
+            book.meta["document_type"] = raw
+    if "year" in form:
+        year = str(form.get("year") or "").strip()
+        if year and not (year.isdecimal() and len(year) == 4):
+            raise BookEditError("Ano inválido.")
+        if year:
+            book.meta["year"] = int(year)
+    for key in ("series_number", "original_publication_year"):
+        if key not in form:
+            continue
+        raw = str(form.get(key) or "").strip()
+        if not raw:
+            book.meta.pop(key, None)
+            continue
+        value = as_int(raw)
+        if value is None or value < 0:
+            raise BookEditError(f"Valor inválido para {key}: {raw!r}.")
+        book.meta[key] = value
+
+
+def stored_pages(value: Any) -> int | str | None:
+    """Inteiro ou texto só de dígitos é contagem. Hífen ou texto fica o intervalo."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.isdecimal():
+        return int(text)
+    return text[:80]
+
+
 def fill_missing(book: Book, found: dict[str, Any]) -> list[str]:
     """Preenche só o que a ficha não tem com o que a pesquisa achou; devolve as chaves.
 

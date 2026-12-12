@@ -128,6 +128,12 @@ def _type_labels(cfg: Any) -> dict[str, str]:
     }
 
 
+def _document_type_choices() -> list[tuple[str, str]]:
+    from zettel.bibliography import DOCUMENT_TYPE_LABELS, DOCUMENT_TYPES
+
+    return [(key, DOCUMENT_TYPE_LABELS[key]) for key in DOCUMENT_TYPES]
+
+
 def _filters(request: Request) -> dict[str, Any]:
     q = request.query_params
 
@@ -558,6 +564,7 @@ def book_create(request: Request, form: FormData = Depends(read_form)):
             update_source(cfg, db, book, source_updates)
         if cover:
             set_cover(book, store_cover(cfg.vault_path, *cover))
+        _refresh_header(book, cfg)
         try:
             book = save_book(cfg, book, expected_version=book.version)
         except BookFileBusy as exc:
@@ -782,6 +789,7 @@ def _book_page(
             ),
             "",
         ),
+        type_choices=_document_type_choices(),
         biblio=biblio,
         today=_today(cfg).isoformat(),
         **view,
@@ -818,11 +826,18 @@ def _change(action: str, values: dict[str, Any], form: FormData, cfg: Any, schem
     """A edição pedida por ``action``, como função do livro (e do db)."""
     from zettel.library import editing as ed
     from zettel.library.covers import store_cover
-    from zettel.library.sources import update_source
 
     today = _today(cfg)
     if action == "metadata":
-        return lambda book, db: ed.apply_metadata(book, values, schema)
+
+        def change_metadata(book, db):
+            del db
+            ed.apply_metadata(book, _leitura_form(book, values), schema)
+            if str(values.get("reading_end") or "").strip():
+                ed.apply_reading_end(book, values.get("reading_end"))
+            _refresh_header(book, cfg)
+
+        return change_metadata
     if action == "reading-start":
         return lambda book, db: ed.start_reading(book, values.get("date"), today)
     if action == "reading-finish":
@@ -836,8 +851,13 @@ def _change(action: str, values: dict[str, Any], form: FormData, cfg: Any, schem
     if action == "status":
         return lambda book, db: ed.set_status(book, str(values.get("status") or ""))
     if action == "bibliography":
-        updates = _source_updates(values)
-        return lambda book, db: update_source(cfg, db, book, updates)
+
+        def change_work(book, db):
+            del db
+            ed.apply_work(book, values)
+            _refresh_header(book, cfg)
+
+        return change_work
     if action == "cover":
         cover = _uploaded_cover(form)
         return lambda book, db: ed.set_cover(book, store_cover(cfg.vault_path, *cover))
@@ -896,6 +916,64 @@ def _source_updates(values: dict[str, Any]) -> dict[str, Any]:
         raise BookEditError("Ano inválido.")
     updates["year"] = int(year) if year else None
     return updates
+
+
+def _refresh_header(book: Any, cfg: Any) -> None:
+    from zettel.library.source_body import refresh_source_header
+
+    refresh_source_header(book, vault_timezone=cfg.vault_timezone)
+
+
+def _leitura_form(book: Any, values: dict[str, Any]) -> dict[str, Any]:
+    """A leitura posta, com a obra que esse formulário não mostra."""
+    meta = book.meta
+    form = {
+        "title": book.title,
+        "authors": "\n".join(book.authors),
+        "original_title": meta.get("original_title") or "",
+        "series": meta.get("series") or "",
+        "country": meta.get("country") or "",
+        "original_language": meta.get("original_language") or "",
+        "isbn": meta.get("isbn") or "",
+        "series_number": ""
+        if meta.get("series_number") is None
+        else str(meta.get("series_number")),
+        "original_publication_year": (
+            ""
+            if meta.get("original_publication_year") is None
+            else str(meta.get("original_publication_year"))
+        ),
+        "pages": "" if meta.get("pages") in (None, "") else str(meta.get("pages")),
+        "code_number": str(meta.get("code_number") or ""),
+        "format": book.format or "fisico",
+        "status": book.status or "quero_ler",
+        "nature": meta.get("nature") or "",
+        "reading_mode": meta.get("reading_mode") or "",
+        "genres": list(book.genres),
+        "subjects": list(meta.get("subjects") or []),
+        "favorite": "1" if meta.get("favorite") else "",
+    }
+    owned = (
+        "title",
+        "authors",
+        "pages",
+        "code_number",
+        "format",
+        "status",
+        "nature",
+        "reading_mode",
+        "genres",
+        "subjects",
+        "genres_extra",
+        "subjects_extra",
+        "favorite",
+    )
+    for key in owned:
+        if key in values:
+            form[key] = values[key]
+    if "favorite" not in values:
+        form["favorite"] = ""
+    return form
 
 
 def _edit(
@@ -1092,6 +1170,10 @@ def _complete_change(cfg: Any, book: Any, report: dict[str, Any]):
         )
         if crossref.document_type and not str(book.meta.get("document_type") or "").strip():
             source["document_type"] = crossref.document_type
+    if source.get("pages"):
+        from zettel.library.editing import stored_pages
+
+        source["pages"] = stored_pages(source["pages"])
 
     def change(book, db):
         filled = fill_missing(book, fields)
@@ -1101,6 +1183,7 @@ def _complete_change(cfg: Any, book: Any, report: dict[str, Any]):
         if any(value not in (None, "") for value in source.values()):
             filled += update_source(cfg, db, book, source, only_missing=True)
         report["filled"] = filled
+        _refresh_header(book, cfg)
 
     return change
 

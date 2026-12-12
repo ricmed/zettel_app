@@ -326,6 +326,50 @@ def metadata_from_manual_seed(
     )
 
 
+def _name_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def bibliographic_metadata_from_shelf(meta: dict[str, Any]) -> BibliographicMetadata:
+    """ABNT fields on a SRC. An integer ``pages`` is the shelf count and stays out."""
+    pages = meta.get("pages")
+    page_text = pages.strip() if isinstance(pages, str) and pages.strip() else None
+    year = meta.get("year")
+    if isinstance(year, str) and year.isdecimal():
+        year = int(year)
+    if isinstance(year, bool) or not isinstance(year, int):
+        year = None
+    authors = meta.get("author")
+    if authors in (None, "", []):
+        authors = meta.get("authors")
+    document_type = meta.get("document_type")
+    data: dict[str, Any] = {
+        "document_type": document_type if document_type in DOCUMENT_TYPES else None,
+        "title": _str_or_none(meta.get("title")),
+        "authors": _name_list(authors),
+        "year": year,
+        "pages": page_text,
+        "chapter_authors": _name_list(meta.get("chapter_authors")),
+        "book_editors": _name_list(meta.get("book_editors")),
+    }
+    for key in BIBLIO_FRONTMATTER_FIELDS:
+        if key in ("pages", "chapter_authors", "book_editors"):
+            continue
+        value = meta.get(key)
+        if value in (None, "", []):
+            continue
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                continue
+        data[key] = value
+    return BibliographicMetadata.model_validate(data)
+
+
 def form_fields_from_metadata(meta: BibliographicMetadata) -> dict[str, Any]:
     """JSON-ready payload for the manual SRC form (plus the formatted ABNT string)."""
     return {

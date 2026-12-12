@@ -284,6 +284,11 @@ def _fonte(cfg, source_id: str) -> tuple[str, dict[str, Any]]:
     finally:
         db.close()
     rating = rate(schema, book.meta)
+    from zettel.bibliography import bibliographic_metadata_from_shelf, format_abnt
+    from zettel.library.source_body import shelf_gaps
+
+    reference = format_abnt(bibliographic_metadata_from_shelf(book.meta)).strip()
+    gaps = shelf_gaps(book.meta)
     chapter_lines = [
         f"- {chapter['chapter_id']} {chapter['locator']} — {chapter['title']}"
         for chapter in chapters
@@ -295,7 +300,12 @@ def _fonte(cfg, source_id: str) -> tuple[str, dict[str, Any]]:
                 f"Autores: {', '.join(book.authors)}",
                 f"Editora: {book.meta.get('publisher') or ''}",
                 f"Local: {book.meta.get('place') or ''}",
-                f"Referência: {row.get('abnt_reference') or ''}",
+                f"Edição: {book.meta.get('edition') or ''}",
+                f"Tradutor: {book.meta.get('translator') or ''}",
+                f"Ano da edição: {book.meta.get('year') or ''}",
+                f"Ano da primeira publicação: {book.meta.get('original_publication_year') or ''}",
+                f"Referência: {reference or row.get('abnt_reference') or ''}",
+                f"Faltando: {', '.join(gaps) if gaps else 'nada'}",
                 "Capítulos:",
                 "\n".join(chapter_lines) or "—",
                 "Resumo:",
@@ -314,6 +324,11 @@ def _fonte(cfg, source_id: str) -> tuple[str, dict[str, Any]]:
             "isbn": book.meta.get("isbn") or "",
             "doi": book.meta.get("doi") or "",
             "document_type": book.meta.get("document_type") or "",
+            "edition": book.meta.get("edition") or "",
+            "translator": book.meta.get("translator") or "",
+            "publisher": book.meta.get("publisher") or "",
+            "place": book.meta.get("place") or "",
+            "original_publication_year": book.meta.get("original_publication_year") or "",
         },
         "genres": book.genres,
         "nature": effective_nature(book.meta, schema),
@@ -330,6 +345,7 @@ def _fonte(cfg, source_id: str) -> tuple[str, dict[str, Any]]:
             ],
         },
         "readings": [{"start": item.start, "end": item.end} for item in book.readings],
+        "faltando": gaps,
         "chapters": [
             {"chapter_id": chapter["chapter_id"], "locator": chapter["locator"]}
             for chapter in chapters

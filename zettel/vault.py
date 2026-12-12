@@ -786,6 +786,7 @@ def build_source_note(
     meta: dict[str, Any] = {
         "type": "source",
         "source_id": source_id,
+        "citekey": citekey,
         "title": title,
         "author": authors,
         "year": year,
