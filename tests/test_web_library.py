@@ -615,7 +615,12 @@ def test_book_head_actions_keep_status_beside_its_button(web_client):
     actions = page.split('class="book-actions"', 1)[1].split("</div>", 1)[0]
     status, _, complete = actions.partition("</form>")
     assert 'name="action" value="status"' in status
-    assert '<button class="button" type="submit">Mudar status</button>' in status
+    assert '<button class="button primary" type="submit">Mudar status</button>' in status
+    assert '<button class="button primary" type="submit">Completar dados</button>' in complete
+    facts = page.split('class="book-facts"', 1)[1].split("</dl>", 1)[0]
+    assert ">Natureza<" not in facts and ">Ano da edição<" not in facts
+    assert ">Primeira publicação<" not in facts and ">Término<" in facts
+    assert 'class="button shelf-panel book-back" href="/books">← Estante</a>' in page
     assert "book-status-form" in status
     assert 'name="action" value="complete"' in complete
     assert "Completar dados" in complete
@@ -644,28 +649,34 @@ def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
     assert panel.count('name="csrf"') == 3
     assert panel.count('name="version"') == 3
     assert 'id="capa"' in panel
-    assert panel.index('id="capa"') < panel.index('value="bibliography"')
-    for action in ("cover", "cover-isbn", "bibliography"):
+    assert panel.index('id="capa"') < panel.index('value="record"')
+    for action in ("cover", "cover-isbn", "record"):
         assert panel.count(f'value="{action}"') == 1
     assert "Enviar capa" in panel and "Buscar capa pelo ISBN" in panel
-    assert "Salvar na fonte" in panel
-    assert "<legend>Edição</legend>" in panel
     assert "<legend>Publicação</legend>" in panel
+    assert "<legend>Edição</legend>" not in panel
     assert "<legend>Identificador</legend>" not in panel
     publish = panel.split('<div class="edition-row publish">', 1)[1].split("</div>", 1)[0]
-    assert 'name="publisher"' in publish and 'name="place"' in publish and 'name="isbn"' in publish
-    assert 'class="button primary"' in publish and "Salvar na fonte" in publish
-    assert "edition-reference" in panel and "Referência ABNT" in panel
+    assert 'name="translator"' in publish and 'name="publisher"' in publish
     assert (
-        panel.split('class="edition-panel"', 1)[1]
-        .split('class="edition-chunks"', 1)[0]
-        .count("edition-reference")
-        == 1
+        'name="isbn"' in publish and 'name="format"' in publish and 'name="page_count"' in publish
     )
+    assert 'name="place"' not in publish
+    record = page.split("edition-record", 1)[1].split("</form>", 1)[0]
+    assert 'name="publisher"' in record and 'name="code_number"' in record
+    assert 'name="genres"' in record and 'name="reading_end"' in record
+    assert 'name="favorite"' in record
+    assert record.count('class="button primary"') == 1
+    assert ">Salvar</button>" in record
+    assert "Salvar na fonte" not in page and "Salvar leitura" not in page
+    assert "edition-reference" in panel and "Referência ABNT" in panel
+    assert panel.count("edition-reference") == 1
+    assert "edition-chunks" not in panel
     assert "Editora, edição e tradutor ficam na nota SRC" in panel
-    chunks = panel.split('<details class="edition-chunks">', 1)[1].split("</details>", 1)[0]
+    after_notes = page.split('id="notas"', 1)[1]
+    chunks = after_notes.split('<details class="edition-chunks">', 1)[1].split("</details>", 1)[0]
     assert chunks.startswith("<summary>Chunks da fonte</summary>")
-    assert '<details class="edition-chunks" open' not in panel
+    assert '<details class="edition-chunks" open' not in page
     assert "<td>3</td>" in chunks
 
 
@@ -812,7 +823,7 @@ def test_genres_by_group_subjects_and_catalog_suggestions(web_client, monkeypatc
     client, _ = web_client
     csrf = login(client)
     page = client.get("/books/new?step=form").text
-    assert 'class="genre-group-label">Gênero ficcional<' in page
+    assert "genre-option" in page and 'value="Ficção Científica"' in page
     assert 'name="subjects" value="Programação"' in page
 
     book_id = _create(
@@ -888,6 +899,41 @@ def test_saving_the_publisher_rewrites_the_abnt_header_and_keeps_the_summary(web
     assert "**Autores**" in saved.body
     assert saved.meta["citekey"]
     assert saved.authors == ["J. R. R. Tolkien"]
+
+
+def test_one_save_writes_the_work_and_the_reading(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, authors="J. R. R. Tolkien", year="2001", genres=["Romance"])
+    assert (
+        _edit(
+            client,
+            csrf,
+            book_id,
+            "record",
+            title="O Hobbit",
+            authors="J. R. R. Tolkien",
+            publisher="Harper",
+            subtitle="Uma jornada",
+            country="Inglaterra",
+            format="digital",
+            status="lido",
+            page_count="320",
+            genres=["Fantasia"],
+            favorite="1",
+        ).status_code
+        == 303
+    )
+    saved = bf.load_book(_cfg(client), book_id)
+    assert saved.meta.get("publisher") == "Harper"
+    assert saved.meta.get("subtitle") == "Uma jornada"
+    assert saved.meta.get("country") == "Inglaterra"
+    assert saved.meta.get("page_count") == 320
+    assert saved.genres == ["Fantasia"]
+    assert saved.format == "digital"
+    assert saved.status == "lido"
+    assert saved.meta.get("favorite") is True
+    assert "Harper" in (saved.meta.get("abnt_reference") or "")
 
 
 def test_open_card_edits_reference_fields_and_a_blank_post_keeps_them(web_client):

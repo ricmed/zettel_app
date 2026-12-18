@@ -80,11 +80,24 @@ def fetch_cover_ref(ref: str, *, large: bool = True, fetch: Fetcher | None = Non
     return _download_image(url, fetch, service)
 
 
-def store_cover(vault_path: Path, data: bytes, suffix: str) -> str:
-    """Grava a capa em ``90_Assets/`` e devolve o caminho relativo ao vault."""
-    from zettel.assets import _save_image
+def store_cover(vault_path: Path, data: bytes, suffix: str, db=None) -> str:
+    """Grava a capa em ``90_Assets/`` e devolve o caminho relativo ao vault.
+
+    Com ``db``, os bytes também entram em ``asset_blobs``. A capa não vira linha
+    de ``assets`` (a visão do extract não a descreve). Sem essa cópia, o sync
+    apaga o arquivo na rodada seguinte, porque ele não está na tabela.
+    """
+    from zettel.assets import _save_image, sha256_hex_bytes
 
     suffix = suffix.lower()
     if suffix not in RASTER_SUFFIXES:
         raise CoverError("Use uma imagem PNG, JPG, GIF, WEBP ou AVIF.")
-    return _save_image(vault_path, data, suffix)
+    relpath = _save_image(vault_path, data, suffix)
+    if db is not None:
+        db.conn.execute(
+            """INSERT OR IGNORE INTO asset_blobs (image_checksum, content, ext)
+               VALUES (?, ?, ?)""",
+            (sha256_hex_bytes(data), data, suffix),
+        )
+        db.conn.commit()
+    return relpath

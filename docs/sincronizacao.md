@@ -11,7 +11,7 @@ Não há serviço Syncthing no `docker-compose.yml`. Não há GUI na porta 8384 
 | O quê | Como |
 |---|---|
 | Linhas do banco (fontes, chunks, notas, arestas, cache de LLM) | Payload do sqlite-sync em `POST /sync/push` e `GET /sync/pull` |
-| Markdown das notas e imagens de `90_Assets/` | Com `sync.carry_note_bodies`. A nota no disco é mescla em três vias. A imagem vai pelo hash |
+| Markdown das notas e imagens de `90_Assets/` | Com `sync.carry_note_bodies`. A nota no disco é mescla em três vias. A imagem vai pelo hash. A capa da estante entra em `asset_blobs` na gravação e de novo antes da limpeza, para o sync não apagar o arquivo |
 | `00_Inbox/`, `99_Templates/`, `.claude/skills/`, `*.canvas`, JSON de `.obsidian/` (inclusive `graph.json`) | `vault_files` (caminho + SHA-256) e `GET /sync/blob/{sha256}` |
 | `workspace.json`, `workspace-mobile.json`, `.obsidian/cache` | Ficam na máquina. São o que está aberto ali |
 

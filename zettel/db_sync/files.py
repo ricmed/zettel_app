@@ -203,14 +203,16 @@ def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
     }
     stats = load_blob_stats(db, vault)
     changed = False
-    for row in rows:
-        path = path_inside_vault(vault, row["path"] or "")
+
+    def ingest(stored: str, *, asset_checksum: str | None) -> None:
+        nonlocal changed
+        path = path_inside_vault(vault, stored)
         if path is None or not path.is_file():
-            continue
+            return
         try:
             st = path.stat()
         except OSError:
-            continue
+            return
         norm_rel = vault_relative(path)
         cached = stats.get(norm_rel)
         if (
@@ -218,9 +220,9 @@ def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
             and cached[1] == st.st_mtime_ns
             and cached[2] == st.st_size
             and cached[0] in have_blobs
-            and cached[0] == row["image_checksum"]
+            and (asset_checksum is None or cached[0] == asset_checksum)
         ):
-            continue
+            return
         data = path.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         ext = path.suffix or ".bin"
@@ -232,15 +234,22 @@ def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
             )
             have_blobs.add(digest)
             changed = True
-        if digest != row["image_checksum"]:
+        if asset_checksum is not None and digest != asset_checksum:
             db.conn.execute(
                 "UPDATE assets SET image_checksum=? WHERE image_checksum=?",
-                (digest, row["image_checksum"]),
+                (digest, asset_checksum),
             )
             changed = True
         upsert_blob_stat(db, vault, norm_rel, digest, st)
         stats[norm_rel] = (digest, st.st_mtime_ns, st.st_size)
         changed = True
+
+    for row in rows:
+        ingest(row["path"] or "", asset_checksum=row["image_checksum"])
+    for row in db._fetchall(
+        "SELECT cover FROM sources WHERE cover IS NOT NULL AND trim(cover) != ''"
+    ):
+        ingest(row["cover"], asset_checksum=None)
     if changed:
         db.conn.commit()
 
@@ -248,6 +257,10 @@ def _capture_assets(cfg: AppConfig, db: StateDB) -> None:
 def _materialize_assets(cfg: AppConfig, db: StateDB) -> set[str]:
     from zettel.db_sync.blobs import delete_blob_stat, load_blob_stats, upsert_blob_stat
 
+    # Copy figures and shelf covers into ``asset_blobs`` before the delete pass.
+    # That pass removes every ``img-*`` the table does not name. A cover is not
+    # an ``assets`` row, and the first sync often finds the table empty.
+    _capture_assets(cfg, db)
     vault = Path(cfg.vault_path)
     kept: set[Path] = set()
     written: set[str] = set()

@@ -1,12 +1,14 @@
 {# Campos de classificação da Estante, comuns ao cadastro e ao detalhe do livro. #}
 {% macro genre_picks(groups, selected) %}
 <fieldset class="genre-picks"><legend>Gêneros</legend>
-  {% for label, names in groups %}
-  <div class="genre-group">
-    <span class="genre-group-label">{{ label }}</span>
-    <div class="genre-group-items">{% for g in names %}<label class="check"><input type="checkbox" name="genres" value="{{ g }}" {% if g in selected %}checked{% endif %}> {{ g }}</label>{% endfor %}</div>
+  <div class="genre-combo">
+    <input type="search" class="genre-combo-query" placeholder="Buscar gênero" aria-label="Buscar gênero" autocomplete="off">
+    <div class="genre-combo-list">
+      {% for label, names in groups %}
+      {% for g in names %}<label class="check genre-option"><input type="checkbox" name="genres" value="{{ g }}" {% if g in selected %}checked{% endif %}> {{ g }}</label>{% endfor %}
+      {% endfor %}
+    </div>
   </div>
-  {% endfor %}
 </fieldset>
 <label>Outros gêneros <input type="text" name="genres_extra" placeholder="separados por vírgula"></label>
 {% endmacro %}
