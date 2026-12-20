@@ -194,6 +194,52 @@ def test_update_source_texts_stores_lit_sha(tmp_path):
     db.close()
 
 
+def test_materialize_keeps_a_shelf_cover_before_the_blob_exists(tmp_path):
+    from zettel.library.covers import store_cover
+
+    vault = tmp_path / "vault"
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        sync={"carry_note_bodies": True},
+    )
+    db = StateDB(cfg.state_db_path)
+    data = b"\xff\xd8\xff\xd8shelf-cover"
+    rel = store_cover(vault, data, ".jpg")
+    db.conn.execute(
+        """INSERT INTO sources (
+               source_id, citekey, title, authors, file_checksum, origin_path, origin_type,
+               created_at, updated_at, cover
+           ) VALUES ('@A2024', 'A2024', 'T', '[]', 'x', 'a.md', 'md',
+                     '2026-12-09T00:00:00+00:00', '2026-12-09T00:00:00+00:00', ?)""",
+        (rel,),
+    )
+    db.conn.commit()
+    materialize_files(cfg, db)
+    assert (vault / rel).read_bytes() == data
+    stored = db.conn.execute("SELECT ext, content FROM asset_blobs").fetchone()
+    assert stored[0] == ".jpg"
+    assert stored[1] == data
+    db.close()
+
+
+def test_store_cover_blob_survives_materialize_without_a_shelf_row(tmp_path):
+    from zettel.library.covers import store_cover
+
+    vault = tmp_path / "vault"
+    cfg = AppConfig(
+        vault_path=vault,
+        state_db_path=tmp_path / "state.db",
+        sync={"carry_note_bodies": True},
+    )
+    db = StateDB(cfg.state_db_path)
+    data = b"\xff\xd8\xff\xd8uploaded"
+    rel = store_cover(vault, data, ".jpg", db=db)
+    materialize_files(cfg, db)
+    assert (vault / rel).read_bytes() == data
+    db.close()
+
+
 def test_a_carried_image_arrives_and_a_delete_removes_it(tmp_path):
     right_vault = tmp_path / "right"
     left = StateDB(tmp_path / "left.db")

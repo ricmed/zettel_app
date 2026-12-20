@@ -765,7 +765,7 @@ def _cadastrar_locked(cfg, cover: tuple[bytes, str] | None, **fields) -> Any:
             )
             _write_biblio(book, fields, document_type=document_type)
             if cover is not None:
-                set_cover(book, store_cover(cfg.vault_path, *cover))
+                set_cover(book, store_cover(cfg.vault_path, *cover, db=db))
             _finish_header(cfg, book, fields)
             book = _save(cfg, book, lambda current: None)
             return _finish(cfg, db, book)

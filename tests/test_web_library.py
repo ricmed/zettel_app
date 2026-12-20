@@ -615,7 +615,12 @@ def test_book_head_actions_keep_status_beside_its_button(web_client):
     actions = page.split('class="book-actions"', 1)[1].split("</div>", 1)[0]
     status, _, complete = actions.partition("</form>")
     assert 'name="action" value="status"' in status
-    assert '<button class="button" type="submit">Mudar status</button>' in status
+    assert '<button class="button primary" type="submit">Mudar status</button>' in status
+    assert '<button class="button primary" type="submit">Completar dados</button>' in complete
+    facts = page.split('class="book-facts"', 1)[1].split("</dl>", 1)[0]
+    assert ">Natureza<" not in facts and ">Ano da edição<" not in facts
+    assert ">Primeira publicação<" not in facts and ">Término<" in facts
+    assert 'class="button shelf-panel book-back" href="/books">← Estante</a>' in page
     assert "book-status-form" in status
     assert 'name="action" value="complete"' in complete
     assert "Completar dados" in complete
@@ -625,7 +630,7 @@ def test_book_head_actions_keep_status_beside_its_button(web_client):
     assert "<small" not in actions
 
 
-def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
+def test_cover_upload_stays_with_the_head_cover(web_client, monkeypatch):
     from zettel.state.db import StateDB
 
     client, _ = web_client
@@ -639,33 +644,62 @@ def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
     page = client.get(f"/books/{book_id}").text
     assert "<h2>Capa</h2>" not in page
     assert "<h2>Bibliografia</h2>" not in page
+    head = page.split('class="book-head"', 1)[1].split('id="bibliografia"', 1)[0]
     panel = page.split('id="bibliografia"', 1)[1].split('id="metadados"', 1)[0]
-    assert panel.count("<form") == 3
-    assert panel.count('name="csrf"') == 3
-    assert panel.count('name="version"') == 3
-    assert 'id="capa"' in panel
-    assert panel.index('id="capa"') < panel.index('value="bibliography"')
-    for action in ("cover", "cover-isbn", "bibliography"):
-        assert panel.count(f'value="{action}"') == 1
-    assert "Enviar capa" in panel and "Buscar capa pelo ISBN" in panel
-    assert "Salvar na fonte" in panel
-    assert "<legend>Edição</legend>" in panel
-    assert "<legend>Publicação</legend>" in panel
+    assert 'id="capa"' in head
+    assert 'id="capa"' not in panel
+    assert page.count('alt="Capa de') + page.count('class="shelf-cover-blank"') == 1
+    assert "Enviar capa" in head and "Buscar capa pelo ISBN" in head
+    assert "Enviar capa" not in panel and "Buscar capa pelo ISBN" not in panel
+    assert panel.count("<form") == 1
+    assert panel.count('name="csrf"') == 1
+    assert panel.count('name="version"') == 1
+    for action in ("cover", "cover-isbn"):
+        assert head.count(f'value="{action}"') == 1
+        assert panel.count(f'value="{action}"') == 0
+    assert panel.count('value="record"') == 1
+    titles = panel.split('class="work-titles"', 1)[1].split('class="work-body"', 1)[0]
+    assert (
+        'name="title"' in titles
+        and 'name="subtitle"' in titles
+        and 'name="original_title"' in titles
+        and 'name="favorite"' in titles
+    )
+    assert titles.index('name="original_title"') < titles.index('name="favorite"')
+    body = panel.split('class="work-body"', 1)[1].split('class="edition-extra"', 1)[0]
+    assert 'name="authors"' in body and 'class="work-rest"' in body
+    assert body.index('name="authors"') < body.index('class="work-rest"')
+    origin = body.split('class="form-row work-origin"', 1)[1].split(
+        'class="form-row work-series"', 1
+    )[0]
+    assert 'name="country"' in origin and 'name="original_language"' in origin
+    assert 'name="page_count"' in origin
+    assert origin.index('name="original_language"') < origin.index('name="page_count"')
+    assert "<legend>Publicação</legend>" in body
+    assert "<legend>Edição</legend>" not in panel
     assert "<legend>Identificador</legend>" not in panel
     publish = panel.split('<div class="edition-row publish">', 1)[1].split("</div>", 1)[0]
-    assert 'name="publisher"' in publish and 'name="place"' in publish and 'name="isbn"' in publish
-    assert 'class="button primary"' in publish and "Salvar na fonte" in publish
-    assert "edition-reference" in panel and "Referência ABNT" in panel
-    assert (
-        panel.split('class="edition-panel"', 1)[1]
-        .split('class="edition-chunks"', 1)[0]
-        .count("edition-reference")
-        == 1
-    )
+    assert 'name="translator"' in publish and 'name="publisher"' in publish
+    assert 'name="isbn"' in publish and 'name="format"' in publish
+    assert 'name="page_count"' not in publish
+    assert 'name="place"' not in body
+    record = page.split("edition-record", 1)[1].split("</form>", 1)[0]
+    assert 'name="publisher"' in record and 'name="code_number"' in record
+    assert 'name="genres"' in record and 'name="reading_end"' in record
+    assert 'name="favorite"' in record
+    assert record.count('class="button primary"') == 1
+    assert ">Salvar</button>" in record
+    assert "Salvar na fonte" not in page and "Salvar leitura" not in page
+    assert "edition-reference" in head and ">ABNT<" in head
+    assert head.index("edition-reference") < head.index("book-actions")
+    assert "edition-reference" not in panel
+    assert page.count("edition-reference") == 1
+    assert "edition-chunks" not in panel
     assert "Editora, edição e tradutor ficam na nota SRC" in panel
-    chunks = panel.split('<details class="edition-chunks">', 1)[1].split("</details>", 1)[0]
+    after_notes = page.split('id="notas"', 1)[1]
+    chunks = after_notes.split('<details class="edition-chunks">', 1)[1].split("</details>", 1)[0]
     assert chunks.startswith("<summary>Chunks da fonte</summary>")
-    assert '<details class="edition-chunks" open' not in panel
+    assert '<details class="edition-chunks" open' not in page
     assert "<td>3</td>" in chunks
 
 
@@ -701,6 +735,9 @@ def test_automatic_nature_and_mode_show_what_the_genres_give(web_client):
     page = client.get(f"/books/{novel}").text
     assert '<option value="">Automático: Ficção</option>' in page
     assert '<option value="">Automático: Reflexão</option>' in page
+    assert 'id="nature-mode-help"' in page and 'role="tooltip"' in page
+    assert "Clássico não pesa" in page
+    assert '<p class="muted field-help">' not in page
     manual = _create(client, csrf, title="Python Fluente", genres=["Técnico"])
     page = client.get(f"/books/{manual}").text
     assert '<option value="">Automático: Não ficção</option>' in page
@@ -812,7 +849,7 @@ def test_genres_by_group_subjects_and_catalog_suggestions(web_client, monkeypatc
     client, _ = web_client
     csrf = login(client)
     page = client.get("/books/new?step=form").text
-    assert 'class="genre-group-label">Gênero ficcional<' in page
+    assert "genre-option" in page and 'value="Ficção Científica"' in page
     assert 'name="subjects" value="Programação"' in page
 
     book_id = _create(
@@ -888,6 +925,41 @@ def test_saving_the_publisher_rewrites_the_abnt_header_and_keeps_the_summary(web
     assert "**Autores**" in saved.body
     assert saved.meta["citekey"]
     assert saved.authors == ["J. R. R. Tolkien"]
+
+
+def test_one_save_writes_the_work_and_the_reading(web_client):
+    client, _ = web_client
+    csrf = login(client)
+    book_id = _create(client, csrf, authors="J. R. R. Tolkien", year="2001", genres=["Romance"])
+    assert (
+        _edit(
+            client,
+            csrf,
+            book_id,
+            "record",
+            title="O Hobbit",
+            authors="J. R. R. Tolkien",
+            publisher="Harper",
+            subtitle="Uma jornada",
+            country="Inglaterra",
+            format="digital",
+            status="lido",
+            page_count="320",
+            genres=["Fantasia"],
+            favorite="1",
+        ).status_code
+        == 303
+    )
+    saved = bf.load_book(_cfg(client), book_id)
+    assert saved.meta.get("publisher") == "Harper"
+    assert saved.meta.get("subtitle") == "Uma jornada"
+    assert saved.meta.get("country") == "Inglaterra"
+    assert saved.meta.get("page_count") == 320
+    assert saved.genres == ["Fantasia"]
+    assert saved.format == "digital"
+    assert saved.status == "lido"
+    assert saved.meta.get("favorite") is True
+    assert "Harper" in (saved.meta.get("abnt_reference") or "")
 
 
 def test_open_card_edits_reference_fields_and_a_blank_post_keeps_them(web_client):

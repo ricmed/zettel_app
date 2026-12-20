@@ -53,6 +53,7 @@ SORTS = {
 EDIT_ACTIONS = (
     "metadata",
     "bibliography",
+    "record",
     "reading-start",
     "reading-finish",
     "reading-remove",
@@ -567,7 +568,7 @@ def book_create(request: Request, form: FormData = Depends(read_form)):
         if any(source_updates.values()):
             update_source(cfg, db, book, source_updates)
         if cover:
-            set_cover(book, store_cover(cfg.vault_path, *cover))
+            set_cover(book, store_cover(cfg.vault_path, *cover, db=db))
         _refresh_header(book, cfg)
         try:
             book = save_book(cfg, book, expected_version=book.version)
@@ -863,9 +864,20 @@ def _change(action: str, values: dict[str, Any], form: FormData, cfg: Any, schem
             _refresh_header(book, cfg)
 
         return change_work
+    if action == "record":
+
+        def change_record(book, db):
+            del db
+            ed.apply_work(book, values)
+            ed.apply_metadata(book, _leitura_form(book, values), schema)
+            if str(values.get("reading_end") or "").strip():
+                ed.apply_reading_end(book, values.get("reading_end"))
+            _refresh_header(book, cfg)
+
+        return change_record
     if action == "cover":
         cover = _uploaded_cover(form)
-        return lambda book, db: ed.set_cover(book, store_cover(cfg.vault_path, *cover))
+        return lambda book, db: ed.set_cover(book, store_cover(cfg.vault_path, *cover, db=db))
     if action == "link-work":
         other_id = str(values.get("other_id") or "")
 
@@ -1090,7 +1102,7 @@ def book_edit(request: Request, source_id: str, form: FormData = Depends(read_fo
             data, suffix = fetch_open_library_cover(str(values.get("isbn") or ""))
 
             def change(book, db):
-                return set_cover(book, store_cover(cfg.vault_path, data, suffix))
+                return set_cover(book, store_cover(cfg.vault_path, data, suffix, db=db))
         else:
             change = _change(action, values, form, cfg, schema_for(cfg))
     except (BookEditError, CoverError, BookLookupError) as exc:
@@ -1197,7 +1209,7 @@ def _complete_change(cfg: Any, book: Any, report: dict[str, Any]):
         promote_page_count(book.meta)
         filled = fill_missing(book, fields)
         if cover and not book.meta.get("cover"):
-            set_cover(book, store_cover(cfg.vault_path, *cover))
+            set_cover(book, store_cover(cfg.vault_path, *cover, db=db))
             filled.append("cover")
         if any(value not in (None, "") for value in source.values()):
             filled += update_source(cfg, db, book, source, only_missing=True)

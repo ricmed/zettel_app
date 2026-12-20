@@ -403,7 +403,7 @@ def import_entry(cfg: Any, db: Any, schema: LibrarySchema, entry: Entry, args: A
         entry.notes.append(f"capa não baixada: {exc}")
         cover = None
     if cover:
-        ed.set_cover(book, store_cover(cfg.vault_path, *cover))
+        ed.set_cover(book, store_cover(cfg.vault_path, *cover, db=db))
     book = retry_busy(lambda: bf.save_book(cfg, book, expected_version=None))
     # O ano desta edição substitui o ano da obra que o citekey usou.
     updates = {**entry.source, "isbn": entry.fields["isbn"]}
