@@ -630,7 +630,7 @@ def test_book_head_actions_keep_status_beside_its_button(web_client):
     assert "<small" not in actions
 
 
-def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
+def test_cover_upload_stays_with_the_head_cover(web_client, monkeypatch):
     from zettel.state.db import StateDB
 
     client, _ = web_client
@@ -644,24 +644,45 @@ def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
     page = client.get(f"/books/{book_id}").text
     assert "<h2>Capa</h2>" not in page
     assert "<h2>Bibliografia</h2>" not in page
+    head = page.split('class="book-head"', 1)[1].split('id="bibliografia"', 1)[0]
     panel = page.split('id="bibliografia"', 1)[1].split('id="metadados"', 1)[0]
-    assert panel.count("<form") == 3
-    assert panel.count('name="csrf"') == 3
-    assert panel.count('name="version"') == 3
-    assert 'id="capa"' in panel
-    assert panel.index('id="capa"') < panel.index('value="record"')
-    for action in ("cover", "cover-isbn", "record"):
-        assert panel.count(f'value="{action}"') == 1
-    assert "Enviar capa" in panel and "Buscar capa pelo ISBN" in panel
-    assert "<legend>Publicação</legend>" in panel
+    assert 'id="capa"' in head
+    assert 'id="capa"' not in panel
+    assert page.count('alt="Capa de') + page.count('class="shelf-cover-blank"') == 1
+    assert "Enviar capa" in head and "Buscar capa pelo ISBN" in head
+    assert "Enviar capa" not in panel and "Buscar capa pelo ISBN" not in panel
+    assert panel.count("<form") == 1
+    assert panel.count('name="csrf"') == 1
+    assert panel.count('name="version"') == 1
+    for action in ("cover", "cover-isbn"):
+        assert head.count(f'value="{action}"') == 1
+        assert panel.count(f'value="{action}"') == 0
+    assert panel.count('value="record"') == 1
+    titles = panel.split('class="work-titles"', 1)[1].split('class="work-body"', 1)[0]
+    assert (
+        'name="title"' in titles
+        and 'name="subtitle"' in titles
+        and 'name="original_title"' in titles
+        and 'name="favorite"' in titles
+    )
+    assert titles.index('name="original_title"') < titles.index('name="favorite"')
+    body = panel.split('class="work-body"', 1)[1].split('class="edition-extra"', 1)[0]
+    assert 'name="authors"' in body and 'class="work-rest"' in body
+    assert body.index('name="authors"') < body.index('class="work-rest"')
+    origin = body.split('class="form-row work-origin"', 1)[1].split(
+        'class="form-row work-series"', 1
+    )[0]
+    assert 'name="country"' in origin and 'name="original_language"' in origin
+    assert 'name="page_count"' in origin
+    assert origin.index('name="original_language"') < origin.index('name="page_count"')
+    assert "<legend>Publicação</legend>" in body
     assert "<legend>Edição</legend>" not in panel
     assert "<legend>Identificador</legend>" not in panel
     publish = panel.split('<div class="edition-row publish">', 1)[1].split("</div>", 1)[0]
     assert 'name="translator"' in publish and 'name="publisher"' in publish
-    assert (
-        'name="isbn"' in publish and 'name="format"' in publish and 'name="page_count"' in publish
-    )
-    assert 'name="place"' not in publish
+    assert 'name="isbn"' in publish and 'name="format"' in publish
+    assert 'name="page_count"' not in publish
+    assert 'name="place"' not in body
     record = page.split("edition-record", 1)[1].split("</form>", 1)[0]
     assert 'name="publisher"' in record and 'name="code_number"' in record
     assert 'name="genres"' in record and 'name="reading_end"' in record
@@ -669,8 +690,10 @@ def test_cover_and_bibliography_share_one_panel(web_client, monkeypatch):
     assert record.count('class="button primary"') == 1
     assert ">Salvar</button>" in record
     assert "Salvar na fonte" not in page and "Salvar leitura" not in page
-    assert "edition-reference" in panel and "Referência ABNT" in panel
-    assert panel.count("edition-reference") == 1
+    assert "edition-reference" in head and ">ABNT<" in head
+    assert head.index("edition-reference") < head.index("book-actions")
+    assert "edition-reference" not in panel
+    assert page.count("edition-reference") == 1
     assert "edition-chunks" not in panel
     assert "Editora, edição e tradutor ficam na nota SRC" in panel
     after_notes = page.split('id="notas"', 1)[1]
@@ -712,6 +735,9 @@ def test_automatic_nature_and_mode_show_what_the_genres_give(web_client):
     page = client.get(f"/books/{novel}").text
     assert '<option value="">Automático: Ficção</option>' in page
     assert '<option value="">Automático: Reflexão</option>' in page
+    assert 'id="nature-mode-help"' in page and 'role="tooltip"' in page
+    assert "Clássico não pesa" in page
+    assert '<p class="muted field-help">' not in page
     manual = _create(client, csrf, title="Python Fluente", genres=["Técnico"])
     page = client.get(f"/books/{manual}").text
     assert '<option value="">Automático: Não ficção</option>' in page

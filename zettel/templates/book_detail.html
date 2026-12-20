@@ -13,8 +13,20 @@
 </div>
 {% endif %}
 <div class="book-head">
-  <div class="book-cover">
+  <div class="book-cover" id="capa">
     {% if cover_url %}<img src="{{ cover_url }}" alt="Capa de {{ book.title }}">{% else %}<span class="shelf-cover-blank">{{ book.title }}</span>{% endif %}
+    <form method="post" action="/books/{{ book.source_id }}" enctype="multipart/form-data" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover">
+      <input type="file" name="images" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" aria-label="Imagem da capa">
+      <button class="button" type="submit">Enviar capa</button>
+    </form>
+    {% if online_lookup and m.isbn %}
+    <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover-isbn"><input type="hidden" name="isbn" value="{{ m.isbn }}">
+      <button class="button" type="submit">Buscar capa pelo ISBN</button>
+    </form>
+    <small class="muted">Capas da <a href="{{ open_library_home }}" rel="noopener">Open Library</a>.</small>
+    {% endif %}
   </div>
   <div class="book-head-text">
     <div class="book-kicker">
@@ -37,6 +49,13 @@
       <div><dt>Nota</dt><dd><strong>{{ '%.2f'|format(rating.score) if rating.score is not none else '—' }}</strong></dd></div>
       <div><dt>Inclusão</dt><dd>{{ m.created_at | local_dt('date') if m.created_at else '—' }}</dd></div>
     </dl>
+    {% if source %}
+    <p class="edition-reference">
+      <span><span class="muted">ABNT</span> {{ source.abnt_reference or 'Bibliografia incompleta' }}</span>
+      <span><span class="muted">Tipo</span> {{ document_label or source.document_type or '—' }}</span>
+      <span><span class="muted">Paginação</span> arquivo {{ source.total_pages_file or '—' }}{% if source.content_start_file_page %} · conteúdo a partir da p. {{ source.content_start_file_page }}{% if source.content_start_book_page %} = impressa {{ source.content_start_book_page }}{% endif %}{% endif %}</span>
+    </p>
+    {% endif %}
     <div class="book-actions">
       <form method="post" action="/books/{{ book.source_id }}" class="inline-form book-status-form">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="status">
@@ -58,55 +77,44 @@
 <section class="panel" id="bibliografia">
   <div class="edition-title"><h2>Obra e edição</h2><details class="inline-help"><summary aria-label="Como funciona">?</summary><div><p>Editora, edição e tradutor ficam na nota SRC da fonte, que é o que as citações usam. Salvar regrava o cabeçalho e a referência ABNT.</p></div></details></div>
   <div class="edition-panel">
-    <div class="edition-cover" id="capa">
-      {% if cover_url %}<img src="{{ cover_url }}" alt="Capa de {{ book.title }}">{% else %}<span class="shelf-cover-blank">{{ book.title }}</span>{% endif %}
-      <form method="post" action="/books/{{ book.source_id }}" enctype="multipart/form-data" class="inline-form">
-        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover">
-        <input type="file" name="images" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" aria-label="Imagem da capa">
-        <button class="button" type="submit">Enviar capa</button>
-      </form>
-      {% if online_lookup and m.isbn %}
-      <form method="post" action="/books/{{ book.source_id }}" class="inline-form">
-        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="cover-isbn"><input type="hidden" name="isbn" value="{{ m.isbn }}">
-        <button class="button" type="submit">Buscar capa pelo ISBN</button>
-      </form>
-      <small class="muted">Capas da <a href="{{ open_library_home }}" rel="noopener">Open Library</a>.</small>
-      {% endif %}
-    </div>
     <form method="post" action="/books/{{ book.source_id }}" class="book-form edition-form edition-record">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ book.version }}"><input type="hidden" name="action" value="record">
       <div class="edition-work">
       <fieldset class="edition-group">
         <legend>Obra</legend>
-        <div class="work-identity">
-          <div class="work-titles">
-            <label>Título <input type="text" name="title" value="{{ book.title }}" required maxlength="300"></label>
-            <label>Subtítulo <input type="text" name="subtitle" value="{{ m.subtitle or '' }}"></label>
-          </div>
-          <label class="work-authors">Autores <textarea name="authors">{{ book.authors|join('\n') }}</textarea></label>
-        </div>
-        <div class="form-row work-origin">
+        <div class="work-titles">
+          <label>Título <input type="text" name="title" value="{{ book.title }}" required maxlength="300"></label>
+          <label>Subtítulo <input type="text" name="subtitle" value="{{ m.subtitle or '' }}"></label>
           <label>Título original <input type="text" name="original_title" value="{{ m.original_title or '' }}"></label>
-          <label>Tipo <select name="document_type">{% for key, label in type_choices %}<option value="{{ key }}" {% if (m.document_type or 'livro') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-          <label>País do autor <input type="text" name="country" value="{{ m.country or '' }}"></label>
-          <label>Idioma original <input type="text" name="original_language" value="{{ m.original_language or '' }}"></label>
+          <input type="hidden" name="favorite" value="0">
+          <label class="check"><input type="checkbox" name="favorite" value="1" {% if m.favorite %}checked{% endif %}> Favorito</label>
         </div>
-        <div class="form-row work-series">
-          <label>Série <input type="text" name="series" value="{{ m.series or '' }}"></label>
-          <label>Nº na série <input type="number" name="series_number" value="{{ m.series_number or '' }}" min="0"></label>
-          <label>Ano da 1ª publicação <input type="number" name="original_publication_year" value="{{ m.original_publication_year or '' }}"></label>
-          <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition') or m.edition or '' }}"></label>
-          <label>Ano desta edição <input type="number" name="year" value="{{ m.year or (source.year if source and source.year else '') }}"></label>
-        </div>
-      </fieldset>
-      <fieldset class="edition-group">
-        <legend>Publicação</legend>
-        <div class="edition-row publish">
-          <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator') or m.translator or '' }}"></label>
-          <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher') or m.publisher or '' }}"></label>
-          <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
-          <label>Formato <select name="format">{% for k, v in format_labels.items() %}<option value="{{ k }}" {% if book.format == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-          <label>Páginas <input type="number" name="page_count" value="{{ m.page_count or '' }}" min="0"></label>
+        <div class="work-body">
+          <label class="work-authors">Autores <textarea name="authors">{{ book.authors|join('\n') }}</textarea></label>
+          <div class="work-rest">
+            <div class="form-row work-origin">
+              <label>Tipo <select name="document_type">{% for key, label in type_choices %}<option value="{{ key }}" {% if (m.document_type or 'livro') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+              <label>País do autor <input type="text" name="country" value="{{ m.country or '' }}"></label>
+              <label>Idioma original <input type="text" name="original_language" value="{{ m.original_language or '' }}"></label>
+              <label>Páginas <input type="number" name="page_count" value="{{ m.page_count or '' }}" min="0"></label>
+            </div>
+            <div class="form-row work-series">
+              <label>Série <input type="text" name="series" value="{{ m.series or '' }}"></label>
+              <label>Nº na série <input type="number" name="series_number" value="{{ m.series_number or '' }}" min="0"></label>
+              <label>Ano da 1ª publicação <input type="number" name="original_publication_year" value="{{ m.original_publication_year or '' }}"></label>
+              <label>Edição <input type="text" name="edition" value="{{ biblio.get('edition') or m.edition or '' }}"></label>
+              <label>Ano desta edição <input type="number" name="year" value="{{ m.year or (source.year if source and source.year else '') }}"></label>
+            </div>
+            <fieldset class="edition-group">
+              <legend>Publicação</legend>
+              <div class="edition-row publish">
+                <label>Tradutor <input type="text" name="translator" value="{{ biblio.get('translator') or m.translator or '' }}"></label>
+                <label>Editora <input type="text" name="publisher" value="{{ biblio.get('publisher') or m.publisher or '' }}"></label>
+                <label>ISBN <input type="text" name="isbn" value="{{ (source.isbn if source else '') or (m.isbn or '') }}"></label>
+                <label>Formato <select name="format">{% for k, v in format_labels.items() %}<option value="{{ k }}" {% if book.format == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+              </div>
+            </fieldset>
+          </div>
         </div>
       </fieldset>
       {% set chapter_authors = m.chapter_authors if m.chapter_authors else biblio.get('chapter_authors') %}
@@ -137,13 +145,6 @@
         <label>Organizadores <textarea name="book_editors" rows="2">{% if book_editors is sequence and book_editors is not string %}{{ book_editors|join('\n') }}{% else %}{{ book_editors or '' }}{% endif %}</textarea></label>
       </details>
       </div>
-    {% if source %}
-    <dl class="details edition-reference">
-      <dt>Referência ABNT</dt><dd>{{ source.abnt_reference or 'Bibliografia incompleta' }}</dd>
-      <dt>Tipo</dt><dd>{{ document_label or source.document_type or '—' }}</dd>
-      <dt>Paginação</dt><dd>arquivo {{ source.total_pages_file or '—' }}{% if source.content_start_file %} · conteúdo a partir da p. {{ source.content_start_file }}{% if source.content_start_book %} = impressa {{ source.content_start_book }}{% endif %}{% endif %}</dd>
-    </dl>
-    {% endif %}
   <div id="metadados">
   <details open><summary><h2 class="inline-heading">Leitura</h2></summary>
     <div class="form-row">
@@ -153,15 +154,21 @@
     </div>
     {{ fields.genre_picks(genre_groups, book.genres) }}
     {{ fields.subject_picks(subject_options, m.subjects or []) }}
-    <div class="form-row">
+    <div class="form-row nature-mode-row">
       <label>Natureza <select name="nature"><option value="">Automático: {{ nature_labels.get(auto_nature, 'indefinida') }}</option>{% for k, v in nature_labels.items() %}<option value="{{ k }}" {% if m.nature == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
       <label>Modo de leitura <select name="reading_mode"><option value="">Automático: {{ mode_labels.get(auto_mode, '—') }}</option>{% for k, v in mode_labels.items() %}<option value="{{ k }}" {% if m.reading_mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <div class="hint-help">
+        <button type="button" aria-label="Como funciona" aria-describedby="nature-mode-help">?</button>
+        <div id="nature-mode-help" role="tooltip">
+          <p><b>Automático</b> decide pelos gêneros marcados acima, conforme <code>config/library.yaml</code>.</p>
+          <p>Cada gênero diz se é ficção ou não ficção: Romance é ficção, Técnico não; Clássico não pesa. Se os gêneros discordarem, a natureza fica indefinida.</p>
+          <p>O modo de leitura é <b>Reflexão</b> para ficção e para gêneros reflexivos (filosofia, psicologia, biografia…), e <b>Conceito</b> nos demais.</p>
+          <p>Escolha um valor só para fugir dessa regra neste livro.</p>
+        </div>
+      </div>
       <span class="muted">Fonte <code>{{ book.source_id }}</code></span>
     </div>
     {% if book.genres and not auto_nature %}<p class="alert error field-help" role="status">Os gêneros marcados misturam ficção e não ficção, então a natureza ficou indefinida e o perfil pode não ser o esperado. Num romance, prefira <b>Ficção Psicológica</b>/<b>Ficção Filosófica</b> a Psicologia/Filosofia, ou escolha a natureza abaixo.</p>{% endif %}
-    <p class="muted field-help"><b>Automático</b> decide pelos gêneros marcados acima, conforme <code>config/library.yaml</code>: cada gênero diz se é ficção ou não ficção (Romance é ficção, Técnico não; Clássico não pesa), e a natureza fica indefinida se os gêneros discordarem. O modo de leitura é <b>Reflexão</b> para ficção e para gêneros reflexivos (filosofia, psicologia, biografia…), e <b>Conceito</b> nos demais. Escolha um valor só para fugir dessa regra neste livro.</p>
-    <input type="hidden" name="favorite" value="0">
-    <label class="check"><input type="checkbox" name="favorite" value="1" {% if m.favorite %}checked{% endif %}> Favorito</label>
   </details>
   </div>
   <div class="edition-save"><button class="button primary" type="submit">Salvar</button></div>
